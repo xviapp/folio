@@ -38,7 +38,7 @@ export function BacklinkGroupCard({
             </Text>
             <Feather name="chevron-right" size={15} color={Palette.inkMuted} />
           </View>
-          <Text style={styles.backlinkFieldHint}>关联字段：{relationFieldLabel}</Text>
+          <Text style={styles.backlinkFieldHint}>关联项：{relationFieldLabel}</Text>
         </Pressable>
 
         <Pressable

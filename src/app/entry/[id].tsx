@@ -11,13 +11,19 @@ import { BacklinkGroupCard } from '@/components/entry-detail/BacklinkGroupCard';
 import { ChildTimelineSection } from '@/components/entry-detail/ChildTimelineSection';
 import { EntryDetailInfoCard } from '@/components/entry-detail/EntryDetailInfoCard';
 import { EntryHeroCard } from '@/components/entry-detail/EntryHeroCard';
+import { EntryTimelineBacklinksCard } from '@/components/entry-detail/EntryTimelineBacklinksCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import { ImagePreviewModal } from '@/components/ui/ImagePreviewModal';
 import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
 import { Palette, ToneMap } from '@/constants/design-tokens';
 import { useOmniModalActions, useRepository } from '@/context/omni-context';
-import type { BacklinkGroupSection, ChildLibrarySection, LibraryRecord } from '@/db/models';
+import type {
+  BacklinkGroupSection,
+  ChildLibrarySection,
+  LibraryRecord,
+  TimelinePostRecord,
+} from '@/db/models';
 import { useSwipeablePager } from '@/hooks/useSwipeablePager';
 import { useSafeNavigation } from '@/utils/navigation';
 
@@ -78,6 +84,11 @@ export default function EntryDetailScreen() {
     const childSlugSet = new Set(childSections.map((s) => s.childLibrary.slug));
     return repo.listBacklinkGroupsForEntry(hydratedBundle.entry.id, childSlugSet);
   }, [repo, revision, hydratedBundle, childSections]);
+
+  const timelinePosts: TimelinePostRecord[] = useMemo(() => {
+    if (!repo || revision < 0 || !hydratedBundle) return [];
+    return repo.listTimelinePostsForEntry(hydratedBundle.entry.id);
+  }, [repo, revision, hydratedBundle]);
 
   const totalBacklinkCount = useMemo(
     () => backlinkGroups.reduce((sum, g) => sum + g.entries.length, 0),
@@ -222,13 +233,22 @@ export default function EntryDetailScreen() {
   };
 
   const detailInfoNode = (
-    <EntryDetailInfoCard
-      entry={entry}
-      baseFields={baseFields}
-      relationFields={relationFields}
-      onPreviewImage={(uri, caption) => setPreviewImage({ uri, caption })}
-      onOpenEntry={(targetId) => nav.push(`/entry/${targetId}`)}
-    />
+    <>
+      <EntryDetailInfoCard
+        entry={entry}
+        baseFields={baseFields}
+        relationFields={relationFields}
+        onPreviewImage={(uri, caption) => setPreviewImage({ uri, caption })}
+        onOpenEntry={(targetId) => nav.push(`/entry/${targetId}`)}
+      />
+      {timelinePosts.length > 0 ? (
+        <EntryTimelineBacklinksCard
+          currentEntryId={entry.id}
+          posts={timelinePosts}
+          onOpenEntry={(targetId) => nav.push(`/entry/${targetId}`)}
+        />
+      ) : null}
+    </>
   );
 
   return (

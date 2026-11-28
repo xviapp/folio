@@ -93,7 +93,7 @@ export function EntryDetailInfoCard({
             style={({ pressed }) => [styles.emptyFieldsToggle, pressed && { opacity: 0.7 }]}
           >
             <Text style={styles.emptyFieldsToggleText}>
-              {showEmptyFields ? '收起未填字段' : `显示 ${emptyBaseFields.length} 项未填字段`}
+              {showEmptyFields ? '收起暂无内容' : `显示 ${emptyBaseFields.length} 项暂无内容`}
             </Text>
             <Feather
               name={showEmptyFields ? 'chevron-up' : 'chevron-down'}

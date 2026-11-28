@@ -250,8 +250,14 @@ function FieldInputBlock({
   onChange: (val: unknown) => void;
   onPickImage: (fromCamera: boolean) => void;
 }) {
-  const { repo } = useRepository();
+  const { repo, libraries } = useRepository();
   const [relSearch, setRelSearch] = useState('');
+
+  const targetLibrary = useMemo(() => {
+    if (field.type !== 'relation' || !field.relationConfig?.targetLibrarySlug) return null;
+    const slug = field.relationConfig.targetLibrarySlug;
+    return libraries.find((l) => l.slug === slug) ?? repo?.getLibraryBySlug(slug) ?? null;
+  }, [field, libraries, repo]);
 
   const relationCandidates = useMemo(() => {
     if (field.type !== 'relation' || !field.relationConfig || !repo) return [];
@@ -473,7 +479,9 @@ function FieldInputBlock({
             {filteredRelationCandidates.length === 0 ? (
               <Text style={styles.readonlyHint}>
                 {relationCandidates.length === 0
-                  ? `关联目标库 (${field.relationConfig?.targetLibrarySlug}) 暂无可选记录`
+                  ? targetLibrary
+                    ? `「${targetLibrary.name}」暂无可选记录`
+                    : '暂无可关联的记录'
                   : '没有匹配的关联记录'}
               </Text>
             ) : (

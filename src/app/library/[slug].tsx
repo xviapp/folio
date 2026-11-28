@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useLocalSearchParams } from 'expo-router';
+import { type Href, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Animated,
@@ -21,7 +21,6 @@ import {
   DynamicEntryCard,
   DynamicGalleryView,
 } from '@/components/dynamic-renderer/DynamicViews';
-import { SchemaEditorModal } from '@/components/dynamic-renderer/SchemaEditorModal';
 import { ContentTransitionView } from '@/components/ui/ContentTransitionView';
 import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import {
@@ -154,8 +153,6 @@ export default function LibraryWorkspaceScreen() {
   const [selectedFilter, setSelectedFilter] = useState<LibraryFilterSelection | null>(null);
   const [sortMode, setSortMode] = useState<LibrarySortModeId>('view_default');
   const [entryModalOpen, setEntryModalOpen] = useState(false);
-  const [schemaModalOpen, setSchemaModalOpen] = useState(false);
-  const [createSubForParent, setCreateSubForParent] = useState<string | null>(null);
 
   const library = useMemo(
     () => (!repo || revision < 0 || !slugStr ? null : repo.getLibraryBySlug(slugStr)),
@@ -167,7 +164,7 @@ export default function LibraryWorkspaceScreen() {
     [library]
   );
 
-  // 直接由独立 library_views 表驱动本记录本按需展现的视图列表
+  // 直接由独立 library_views 表驱动本分类按需展现的视图列表
   const activeViews: LibraryViewRecord[] = useMemo(() => library?.viewList ?? [], [library]);
 
   const safeTabIndex = Math.min(activeTabIndex, Math.max(0, activeViews.length - 1));
@@ -258,8 +255,13 @@ export default function LibraryWorkspaceScreen() {
   );
 
   const childLibraries = useMemo(
-    () => (!repo || revision < 0 || !rootParent ? [] : repo.listChildLibraries(rootParent.slug)),
-    [repo, revision, rootParent]
+    () =>
+      !repo || revision < 0 || !rootParent
+        ? []
+        : repo
+            .listChildLibraries(rootParent.slug)
+            .filter((child) => child.isEnabled || child.slug === library?.slug),
+    [repo, revision, rootParent, library?.slug]
   );
 
   const familyLibraries = useMemo(
@@ -300,12 +302,12 @@ export default function LibraryWorkspaceScreen() {
     return (
       <View style={[styles.safeArea, { paddingTop: insets.top }]}>
         <View style={styles.notFoundBox}>
-          <Text style={styles.notFoundTitle}>找不到该数据表</Text>
+          <Text style={styles.notFoundTitle}>找不到该分类</Text>
           <Pressable
-            onPress={() => nav.replace('/(tabs)')}
+            onPress={() => nav.replace('/(tabs)/topics' as Href)}
             style={({ pressed }) => [styles.backHomeBtn, pressed && styles.pressedSoft]}
           >
-            <Text style={styles.backHomeText}>返回首页</Text>
+            <Text style={styles.backHomeText}>返回专题</Text>
           </Pressable>
         </View>
       </View>
@@ -522,7 +524,7 @@ export default function LibraryWorkspaceScreen() {
             </Text>
             <Text style={styles.navMeta}>
               {library.parentLibrarySlug && rootParent
-                ? `${rootParent.name} · 附属记录 (${entries.length} 条)`
+                ? `${rootParent.name} · ${entries.length} 条记录`
                 : `${entries.length} 条记录`}
             </Text>
           </View>
@@ -535,7 +537,7 @@ export default function LibraryWorkspaceScreen() {
               (searchOpen || Boolean(searchText)) && { backgroundColor: tone.soft },
               pressed && styles.pressedScale,
             ]}
-            accessibilityLabel="搜索本记录本"
+            accessibilityLabel="搜索本分类"
           >
             <Feather
               name="search"
@@ -545,15 +547,6 @@ export default function LibraryWorkspaceScreen() {
             {searchText && !searchOpen ? (
               <View style={[styles.searchActiveDot, { backgroundColor: tone.solid }]} />
             ) : null}
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSchemaModalOpen(true)}
-            hitSlop={6}
-            style={({ pressed }) => [styles.iconCircle, pressed && styles.pressedScale]}
-            accessibilityLabel="管理记录本"
-          >
-            <Feather name="sliders" size={17} color={Palette.inkPrimary} />
           </Pressable>
 
           <Pressable
@@ -631,15 +624,6 @@ export default function LibraryWorkspaceScreen() {
                   </Pressable>
                 );
               })}
-              {rootParent ? (
-                <Pressable
-                  onPress={() => setCreateSubForParent(rootParent.slug)}
-                  style={({ pressed }) => [styles.familyAddChip, pressed && styles.pressedSoft]}
-                >
-                  <Feather name="plus" size={13} color={Palette.inkSecondary} />
-                  <Text style={styles.familyAddText}>附属表</Text>
-                </Pressable>
-              ) : null}
             </ScrollView>
           ) : null}
 
@@ -678,7 +662,9 @@ export default function LibraryWorkspaceScreen() {
       </ContentTransitionView>
 
       <FloatingAssistantButton
-        accessibilityLabel={isCurrentStats ? '针对本库问数据或定制图表' : '本库随手说与智能助手'}
+        accessibilityLabel={
+          isCurrentStats ? '针对本专题问数据或定制图表' : '本专题随手说与智能助手'
+        }
         icon={isCurrentStats ? 'bar-chart-2' : 'message-circle'}
         iconSize={isCurrentStats ? 23 : 24}
         backgroundColor={tone.solid}
@@ -695,33 +681,6 @@ export default function LibraryWorkspaceScreen() {
         visible={entryModalOpen}
         library={library}
         onClose={() => setEntryModalOpen(false)}
-      />
-
-      <SchemaEditorModal
-        visible={schemaModalOpen || Boolean(createSubForParent)}
-        existingLibrary={createSubForParent ? null : library}
-        defaultParentSlug={createSubForParent}
-        onCreateSubLibrary={(parentSlug) => {
-          setSchemaModalOpen(false);
-          setTimeout(() => setCreateSubForParent(parentSlug), 210);
-        }}
-        onClose={() => {
-          setSchemaModalOpen(false);
-          setCreateSubForParent(null);
-        }}
-        onSaved={(savedSlug) => {
-          if (createSubForParent) {
-            setCreateSubForParent(null);
-            handleSwitchFamilyLibrary(savedSlug);
-          }
-        }}
-        onDeleted={() => {
-          if (library.parentLibrarySlug) {
-            handleSwitchFamilyLibrary(library.parentLibrarySlug);
-          } else {
-            nav.replace('/(tabs)');
-          }
-        }}
       />
     </View>
   );
@@ -891,22 +850,6 @@ const styles = StyleSheet.create({
     borderColor: Palette.borderHairline,
   },
   familyChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  familyAddChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: Palette.borderStrong,
-  },
-  familyAddText: {
     fontSize: 12,
     fontWeight: '600',
     color: Palette.inkSecondary,

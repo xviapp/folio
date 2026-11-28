@@ -67,6 +67,7 @@ export default function StatsScreen() {
   const tabs: StatsTabItem[] = useMemo(() => {
     const libraryTabs: StatsTabItem[] = [];
     for (const lib of libraries) {
+      if (!lib.isEnabled) continue;
       const matched = allWidgets.filter(
         (w) => w.librarySlug === lib.slug || sqlReferencesLibraryView(w.readonlySql, lib.slug)
       );
@@ -292,7 +293,7 @@ export default function StatsScreen() {
                   </View>
                   <Text style={styles.emptyDesc}>
                     {tab.kind === 'overview' && allWidgets.length > 0
-                      ? '从下方挑选图表加入总览，或在各记录本分组里点亮 ★'
+                      ? '从下方挑选图表加入总览，或在各分类统计里点亮 ★'
                       : '点右下角按钮说出想看的图表，满意后固定到统计'}
                   </Text>
                   {allWidgets.length === 0 ? (

@@ -183,10 +183,10 @@ export function BasicSettingsTab({
         })}
       </View>
 
-      {/* 归属与首页显示 */}
+      {/* 归属与专题页显示 */}
       {parentCandidates.length > 0 ? (
         <View style={styles.hierarchyBox}>
-          <Text style={styles.sectionTitle}>归属与首页显示</Text>
+          <Text style={styles.sectionTitle}>归属与专题页显示</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={styles.typeChipsRow}>
               <Pressable
@@ -221,11 +221,11 @@ export function BasicSettingsTab({
 
           <View style={styles.homeSwitchRow}>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.homeSwitchTitle}>在首页独立显示卡片</Text>
+              <Text style={styles.homeSwitchTitle}>在「专题」页独立显示卡片</Text>
               <Text style={styles.homeSwitchDesc}>
                 {parentLibrarySlug
                   ? '关闭后将收纳进主记录本内部切换栏与记录详情时间轴中'
-                  : '关闭后可从全局搜索查看，不在首页网格展示'}
+                  : '关闭后可从全局搜索查看，不在「专题」页网格展示'}
               </Text>
             </View>
             <Switch
