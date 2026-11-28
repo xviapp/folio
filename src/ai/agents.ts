@@ -278,6 +278,7 @@ export async function runTimelineOrganizeAgent(
     text: string;
     imageBase64DataUrl?: string;
     occurredDateHint?: string;
+    excludeCatalogEntryIds?: readonly string[];
     useWebSearch?: boolean;
     signal?: AbortSignal;
   },
@@ -304,9 +305,23 @@ export async function runTimelineOrganizeAgent(
 
   onProgress?.('正在自动整理并归类...');
 
-  const catalog = buildDatabaseCatalogPrompt(
-    repo.getLibraryCatalogItems(true, { enabledOnly: true })
-  );
+  const excludedIdSet =
+    params.excludeCatalogEntryIds && params.excludeCatalogEntryIds.length > 0
+      ? new Set(params.excludeCatalogEntryIds)
+      : null;
+  const rawCatalogItems = repo.getLibraryCatalogItems(true, { enabledOnly: true });
+  const catalogItems = excludedIdSet
+    ? rawCatalogItems.map((item) =>
+        item.recentEntries
+          ? {
+              ...item,
+              recentEntries: item.recentEntries.filter((entry) => !excludedIdSet.has(entry.id)),
+            }
+          : item
+      )
+    : rawCatalogItems;
+
+  const catalog = buildDatabaseCatalogPrompt(catalogItems);
   const schemaSpec = JSON.stringify(getTimelineOrganizeJsonSchema());
   const systemPrompt = buildTimelineOrganizeSystemPrompt(schemaSpec);
 

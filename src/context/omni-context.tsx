@@ -215,6 +215,15 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      if (isTimelinePostOrganizing(postId)) {
+        return {
+          ok: false,
+          postId,
+          reason: 'already_running',
+          message: '该日常记录正在整理中',
+        };
+      }
+
       addOrganizingId(postId);
       try {
         const outcome = await organizeTimelinePost(activeRepo, postId, {
@@ -252,7 +261,9 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
 
         return outcome;
       } finally {
-        removeOrganizingId(postId);
+        if (!isTimelinePostOrganizing(postId)) {
+          removeOrganizingId(postId);
+        }
       }
     },
     [addOrganizingId, removeOrganizingId]
@@ -292,7 +303,9 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
             addOrganizingId(postId);
           },
           onPostFinish: (postId) => {
-            removeOrganizingId(postId);
+            if (!isTimelinePostOrganizing(postId)) {
+              removeOrganizingId(postId);
+            }
           },
           onProgress: (done, total) => {
             if (mountedRef.current) {

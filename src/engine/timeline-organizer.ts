@@ -19,6 +19,8 @@ export interface TimelineOrganizeRunnerParams {
   text: string;
   imageBase64DataUrl?: string;
   occurredDateHint?: string;
+  /** 重新整理（replaceExistingCreated）时待替换的旧条目 ID，需从目录候选中剔除避免模型误引用 */
+  excludeCatalogEntryIds?: readonly string[];
   useWebSearch?: boolean;
   signal?: AbortSignal;
 }
@@ -147,7 +149,8 @@ function sanitizeDraftsForAutoCommit(
   repo: OmniRepository,
   rawDrafts: TimelineOrganizeResult['drafts'],
   enabledLibMap: ReadonlyMap<string, LibraryRecord>,
-  defaultDate: string
+  defaultDate: string,
+  excludedExistingEntryIds?: ReadonlySet<string>
 ): { drafts: ManagedCaptureDraft[]; droppedCount: number } {
   if (rawDrafts.length === 0) {
     return { drafts: [], droppedCount: 0 };
@@ -164,6 +167,7 @@ function sanitizeDraftsForAutoCommit(
       : new Map<string, { title: string; librarySlug: string }>();
   const existingEntryLibraryById = new Map<string, string>();
   for (const [id, info] of existingSummaryMap.entries()) {
+    if (excludedExistingEntryIds?.has(id)) continue;
     existingEntryLibraryById.set(id, info.librarySlug);
   }
 
@@ -267,14 +271,17 @@ function sanitizeDraftsForAutoCommit(
 
 function sanitizeReferencedEntryIds(
   repo: OmniRepository,
-  rawIds: readonly string[] | undefined
+  rawIds: readonly string[] | undefined,
+  excludedExistingEntryIds?: ReadonlySet<string>
 ): string[] {
   if (!rawIds || rawIds.length === 0) return [];
   const candidates = Array.from(
     new Set(
       rawIds
         .map((id) => String(id ?? '').trim())
-        .filter((id) => Boolean(id) && !isBatchRefToken(id))
+        .filter(
+          (id) => Boolean(id) && !isBatchRefToken(id) && !excludedExistingEntryIds?.has(id)
+        )
     )
   );
   if (candidates.length === 0) return [];
@@ -366,12 +373,25 @@ export async function organizeTimelinePost(
     const aiRunner: TimelineOrganizeAiRunner =
       options?.aiRunner ?? (await import('@/ai/agents')).runTimelineOrganizeAgent;
 
+    const priorCreatedIdsForPrompt = options?.replaceExistingCreated
+      ? Array.from(
+          new Set(
+            post.links
+              .filter((l) => l.linkRole === 'created')
+              .map((l) => l.entryId)
+              .filter(Boolean)
+          )
+        )
+      : [];
+
     const aiResult = await aiRunner(
       repo,
       {
         text: post.rawInput.trim() || post.narrative.trim(),
         imageBase64DataUrl,
         occurredDateHint: post.occurredDate,
+        excludeCatalogEntryIds:
+          priorCreatedIdsForPrompt.length > 0 ? priorCreatedIdsForPrompt : undefined,
         useWebSearch: options?.useWebSearch,
         signal: options?.signal,
       },
@@ -399,6 +419,16 @@ export async function organizeTimelinePost(
         .map((l) => [l.slug, l])
     );
 
+    // 重新整理时 applyTimelineOrganization 会先删除 latestPost 原先 created 的条目，清洗阶段必须同步剔除这些即将失效的 ID
+    const excludedExistingEntryIds = options?.replaceExistingCreated
+      ? new Set(
+          latestPost.links
+            .filter((l) => l.linkRole === 'created')
+            .map((l) => l.entryId)
+            .filter(Boolean)
+        )
+      : undefined;
+
     const occurredDate =
       aiResult.occurredDate && ISO_DATE_RE.test(aiResult.occurredDate.trim())
         ? aiResult.occurredDate.trim()
@@ -409,9 +439,14 @@ export async function organizeTimelinePost(
       repo,
       aiResult.drafts ?? [],
       enabledLibMap,
-      effectiveDate
+      effectiveDate,
+      excludedExistingEntryIds
     );
-    const validReferencedIds = sanitizeReferencedEntryIds(repo, aiResult.referencedEntryIds);
+    const validReferencedIds = sanitizeReferencedEntryIds(
+      repo,
+      aiResult.referencedEntryIds,
+      excludedExistingEntryIds
+    );
 
     const narrative =
       aiResult.narrative.trim() ||

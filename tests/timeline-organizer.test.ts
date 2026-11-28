@@ -610,6 +610,95 @@ describe('4. Fallback states: no_api_key, error + retry, already_running, abort 
     assert.ok(repo.getHydratedEntryById(existingBook.id));
   });
 
+  it('excludes prior created entry IDs from prompt & sanitization when replaceExistingCreated=true', async () => {
+    const { repo } = createSeededRepo();
+    const existingBook = repo.listHydratedEntries('books')[0];
+    assert.ok(existingBook);
+
+    const postId = repo.createTimelinePost({
+      rawInput: '买了新书《沙丘》并读了 30 分钟到第 40 页',
+      occurredDate: '2026-11-28',
+      status: 'pending',
+    });
+
+    const first = await organizeTimelinePost(repo, postId, {
+      hasApiKeyOverride: true,
+      aiRunner: async () => ({
+        narrative: '买了《沙丘》并读到第 40 页。',
+        drafts: [
+          {
+            librarySlug: 'books',
+            reason: '新建书籍',
+            data: { book_title: '沙丘', status: '在读' },
+          },
+          {
+            librarySlug: 'reading_logs',
+            reason: '阅读进度',
+            data: { book: ['@prev:0'], end_page: 40, duration_min: 30, read_date: '2026-11-28' },
+          },
+        ],
+        referencedEntryIds: [existingBook.id],
+        assistantNote: '已归类到 📚 阅读书架 · 📝 阅读记录',
+      }),
+    });
+    assert.equal(first.ok, true);
+    if (!first.ok) return;
+    const [oldBookId, oldLogId] = first.createdEntryIds;
+
+    // Re-organize with replaceExistingCreated=true:
+    // 1) verify excludeCatalogEntryIds propagates both prior created IDs (and NOT referenced existingBook)
+    // 2) simulate AI erroneously referencing oldBookId in both reading_logs.book and referencedEntryIds
+    let receivedExcludedIds: readonly string[] | undefined;
+    const second = await organizeTimelinePost(repo, postId, {
+      hasApiKeyOverride: true,
+      replaceExistingCreated: true,
+      aiRunner: async (_repo, params) => {
+        receivedExcludedIds = params.excludeCatalogEntryIds;
+        return {
+          narrative: '重新整理：今晚读《沙丘》到第 40 页。',
+          drafts: [
+            {
+              librarySlug: 'reading_logs',
+              reason: '错误引用即将被替换的旧书籍 ID',
+              data: {
+                book: [oldBookId],
+                end_page: 40,
+                duration_min: 30,
+                read_date: '2026-11-28',
+              },
+            },
+          ],
+          referencedEntryIds: [oldBookId, existingBook.id],
+          assistantNote: '已归类到 📝 阅读记录',
+        };
+      },
+    });
+
+    assert.ok(receivedExcludedIds);
+    assert.equal(receivedExcludedIds.includes(oldBookId), true);
+    assert.equal(receivedExcludedIds.includes(oldLogId), true);
+    assert.equal(receivedExcludedIds.includes(existingBook.id), false);
+
+    // Must commit cleanly without crashing on deleted oldBookId
+    assert.equal(second.ok, true);
+    if (!second.ok) return;
+    assert.equal(second.createdEntryIds.length, 1);
+
+    const newLogId = second.createdEntryIds[0];
+    assert.equal(repo.getHydratedEntryById(oldBookId), null);
+    assert.equal(repo.getHydratedEntryById(oldLogId), null);
+    const hydratedNewLog = repo.getHydratedEntryById(newLogId);
+    assert.ok(hydratedNewLog);
+    assert.deepEqual(hydratedNewLog.entry.rawData.book, []);
+
+    const postAfter = repo.getTimelinePostById(postId);
+    assert.equal(postAfter?.status, 'organized');
+    assert.deepEqual(
+      postAfter?.links.filter((l) => l.linkRole === 'referenced').map((l) => l.entryId),
+      [existingBook.id]
+    );
+  });
+
   it('safely falls back on missing local images and passes data URLs through to aiRunner', async () => {
     const { repo } = createSeededRepo();
     const missingImgPostId = repo.createTimelinePost({
