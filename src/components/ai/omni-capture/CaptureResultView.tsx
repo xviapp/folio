@@ -28,6 +28,7 @@ export interface CaptureResultViewProps {
   danglingRelations: DanglingDraftRelation[];
   removedDraftTitles: Record<string, string>;
   loading: boolean;
+  allowArchitect?: boolean;
   onUpdateField: (draftId: string, fieldKey: string, nextRaw: string, fieldType?: FieldType) => void;
   onUpdateRelation: (draftId: string, fieldKey: string, nextTokens: string[]) => void;
   onRemoveDraft: (draftId: string) => void;
@@ -42,6 +43,7 @@ export function CaptureResultView({
   danglingRelations,
   removedDraftTitles,
   loading,
+  allowArchitect = false,
   onUpdateField,
   onUpdateRelation,
   onRemoveDraft,
@@ -153,7 +155,7 @@ export function CaptureResultView({
                       if (targetLibSlug && targetDraft.librarySlug !== targetLibSlug) {
                         return targetLibName
                           ? `需重选（需关联「${targetLibName}」）`
-                          : '需重选（关联记录本不匹配）';
+                          : '需重选（关联专题不匹配）';
                       }
                       const targetLib = libMap.get(targetDraft.librarySlug);
                       return `同批新建：${getDraftDisplayTitle(targetDraft, targetLib)}`;
@@ -169,7 +171,7 @@ export function CaptureResultView({
                       if (targetLibSlug && targetDraft.librarySlug !== targetLibSlug) {
                         return targetLibName
                           ? `需重选（需关联「${targetLibName}」）`
-                          : '需重选（关联记录本不匹配）';
+                          : '需重选（关联专题不匹配）';
                       }
                       const targetLib = libMap.get(targetDraft.librarySlug);
                       return `同批新建：${getDraftDisplayTitle(targetDraft, targetLib)}`;
@@ -182,7 +184,7 @@ export function CaptureResultView({
                     if (targetLibSlug && summary.librarySlug !== targetLibSlug) {
                       return targetLibName
                         ? `需重选（需关联「${targetLibName}」）`
-                        : '需重选（关联记录本不匹配）';
+                        : '需重选（关联专题不匹配）';
                     }
                     return summary.title;
                   }
@@ -447,7 +449,12 @@ export function CaptureResultView({
         );
       })}
 
-      <IntentFallbackBar currentIntent="capture" disabled={loading} onRetryAs={onRetryAs} />
+      <IntentFallbackBar
+        currentIntent="capture"
+        disabled={loading}
+        allowArchitect={allowArchitect}
+        onRetryAs={onRetryAs}
+      />
     </View>
   );
 }

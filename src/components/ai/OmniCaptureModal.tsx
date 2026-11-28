@@ -178,6 +178,7 @@ function OmniCaptureBody() {
     return () => clearTimeout(timer);
   }, [omniInitialAction, handlePickPhoto, startRecording]);
 
+  const isSettingsScene = omniScene === 'settings';
   const libMap = useMemo(() => new Map(libraries.map((l) => [l.slug, l])), [libraries]);
   const existingSlugs = useMemo(() => new Set(libraries.map((l) => l.slug)), [libraries]);
   const targetLib = omniTargetSlug ? libMap.get(omniTargetSlug) : undefined;
@@ -185,7 +186,9 @@ function OmniCaptureBody() {
   const entryParentSlug = omniEntryContext?.librarySlug;
   const childLibs = useMemo(
     () =>
-      entryParentSlug ? libraries.filter((l) => l.parentLibrarySlug === entryParentSlug) : [],
+      entryParentSlug
+        ? libraries.filter((l) => l.parentLibrarySlug === entryParentSlug && l.isEnabled)
+        : [],
     [libraries, entryParentSlug]
   );
   const reverseRelLibs = useMemo(() => {
@@ -193,6 +196,7 @@ function OmniCaptureBody() {
     const childSlugSet = new Set(childLibs.map((c) => c.slug));
     return libraries.filter(
       (l) =>
+        l.isEnabled &&
         !childSlugSet.has(l.slug) &&
         l.fields.some(
           (f) => f.type === 'relation' && f.relationConfig?.targetLibrarySlug === entryParentSlug
@@ -205,7 +209,7 @@ function OmniCaptureBody() {
     ? selectedMode
     : (modeOptions[0]?.mode ?? 'auto');
 
-  const showCaptureTools = activeMode === 'auto' || activeMode === 'capture';
+  const showCaptureTools = !isSettingsScene && (activeMode === 'auto' || activeMode === 'capture');
   const showComposerBody = !result || composerExpanded;
 
   const updateDraftField = (
@@ -241,13 +245,17 @@ function OmniCaptureBody() {
 
   const handleSend = async (explicitForceIntent?: AssistantIntent) => {
     if (!repo) return;
-    const effectiveForce =
+    const rawForce =
       explicitForceIntent ?? (activeMode === 'auto' ? undefined : activeMode);
+    const effectiveForce =
+      !isSettingsScene && rawForce === 'architect' ? undefined : rawForce;
     if (!inputText.trim() && (!showCaptureTools || !imageDataUrl)) {
       setErrorMsg(
         effectiveForce === 'analyst'
           ? '请输入你想统计的问题或图表需求，也可以直接语音提问'
-          : '请输入一句话，或先录音、拍张照片'
+          : effectiveForce === 'architect'
+            ? '请描述你想新建或定制的专题分类与字段，也可以直接语音输入'
+            : '请输入一句话，或先录音、拍张照片'
       );
       return;
     }
@@ -337,25 +345,23 @@ function OmniCaptureBody() {
   };
 
   const architectDiffs: ArchitectLibraryDiff[] = useMemo(
-    () => (repo && result?.intent === 'architect' ? repo.analyzeArchitectPlanDiff(result.plan) : []),
-    [repo, result]
+    () =>
+      repo && isSettingsScene && result?.intent === 'architect'
+        ? repo.analyzeArchitectPlanDiff(result.plan)
+        : [],
+    [repo, isSettingsScene, result]
   );
   const hasDestructivePlanChanges = architectDiffs.some((d) => d.hasDestructiveChanges);
 
   const handleConfirmPlan = () => {
-    if (!repo || result?.intent !== 'architect') return;
+    if (!repo || !isSettingsScene || result?.intent !== 'architect') return;
     try {
       const plan = result.plan;
       repo.applyArchitectPlan(plan, {
         allowDestructiveFieldChanges: hasDestructivePlanChanges,
       });
-      const firstSlug = plan.libraries[0]?.slug;
+      // 在设置页应用分类定制方案后直接平滑关闭，不强行跳离设置页
       closeOmniCapture();
-      if (firstSlug) {
-        setTimeout(() => {
-          router.push(`/library/${firstSlug}`);
-        }, 210);
-      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
@@ -450,23 +456,25 @@ function OmniCaptureBody() {
 
         {showComposerBody ? (
           <>
-            <SlidingSegmentedBar
-              compact
-              items={modeOptions.map((opt) => ({
-                key: opt.mode,
-                label: opt.label,
-                icon: opt.icon,
-              }))}
-              activeIndex={Math.max(
-                0,
-                modeOptions.findIndex((opt) => opt.mode === activeMode)
-              )}
-              onSelect={(idx) => {
-                const picked = modeOptions[idx];
-                if (picked) setSelectedMode(picked.mode);
-              }}
-              style={styles.modeBarWrap}
-            />
+            {modeOptions.length > 1 ? (
+              <SlidingSegmentedBar
+                compact
+                items={modeOptions.map((opt) => ({
+                  key: opt.mode,
+                  label: opt.label,
+                  icon: opt.icon,
+                }))}
+                activeIndex={Math.max(
+                  0,
+                  modeOptions.findIndex((opt) => opt.mode === activeMode)
+                )}
+                onSelect={(idx) => {
+                  const picked = modeOptions[idx];
+                  if (picked) setSelectedMode(picked.mode);
+                }}
+                style={styles.modeBarWrap}
+              />
+            ) : null}
 
             {omniEntryContext ? (
               <View style={styles.contextBanner}>
@@ -535,7 +543,7 @@ function OmniCaptureBody() {
                 <Text style={styles.modeSafetyHint}>
                   {activeMode === 'analyst'
                     ? '仅只读查询本地记录，不会改动数据'
-                    : '先预览字段变更差异，确认后再应用'}
+                    : '先预览分类与字段变更差异，确认后再应用'}
                 </Text>
               )}
             </View>
@@ -616,6 +624,7 @@ function OmniCaptureBody() {
             danglingRelations={danglingRelations}
             removedDraftTitles={removedDraftTitles}
             loading={Boolean(loadingStep)}
+            allowArchitect={isSettingsScene}
             onUpdateField={updateDraftField}
             onUpdateRelation={updateDraftRelation}
             onRemoveDraft={removeDraftById}
@@ -623,7 +632,7 @@ function OmniCaptureBody() {
           />
         ) : null}
 
-        {result?.intent === 'architect' ? (
+        {isSettingsScene && result?.intent === 'architect' ? (
           <ArchitectPlanView
             plan={result.plan}
             diffs={architectDiffs}
@@ -676,7 +685,7 @@ function OmniCaptureBody() {
               </Text>
             </Pressable>
           </>
-        ) : result?.intent === 'architect' ? (
+        ) : isSettingsScene && result?.intent === 'architect' ? (
           <>
             <Pressable
               onPress={() => {
