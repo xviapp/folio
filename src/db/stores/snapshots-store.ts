@@ -24,6 +24,7 @@ import {
   type EntriesStore,
 } from './entries-store';
 import type { LibrariesStore } from './libraries-store';
+import type { TimelineStore } from './timeline-store';
 import type { WidgetsStore } from './widgets-store';
 
 function isEmptyRestorableValue(val: unknown): boolean {
@@ -258,7 +259,8 @@ export class SnapshotsStore {
     private driver: SyncSqlDriver,
     private libraries: LibrariesStore,
     private entries: EntriesStore,
-    private widgets: WidgetsStore
+    private widgets: WidgetsStore,
+    private timeline: TimelineStore
   ) {}
 
   saveSnapshotInternal(summary: string, payload: SnapshotPayload): string {
@@ -617,6 +619,43 @@ export class SnapshotsStore {
       };
     }
 
+    if (payload.kind === 'timeline_organized') {
+      const placeholders = payload.createdEntryIds.map(() => '?').join(', ');
+      const cntRow =
+        payload.createdEntryIds.length > 0
+          ? this.driver.getFirstSync<{ cnt: number }>(
+              `SELECT COUNT(*) AS cnt FROM entries WHERE id IN (${placeholders})`,
+              payload.createdEntryIds
+            )
+          : { cnt: 0 };
+      const count = Number(cntRow?.cnt ?? 0);
+      const replacedCount = payload.replacedEntries?.length ?? 0;
+      const warningText =
+        replacedCount > 0
+          ? `将撤销本次日常整理，删除新创建的 ${count} 条专题记录，并恢复原有 ${replacedCount} 条记录及动态原状。`
+          : count > 0
+            ? `将撤销本次日常整理，删除新创建的 ${count} 条专题记录并还原动态原状，不影响已有引用条目。`
+            : '将还原本次日常动态的整理前状态，不影响其他记录。';
+      return {
+        summary: row.action_summary,
+        affectedEntriesCount: count,
+        warningText,
+      };
+    }
+
+    if (payload.kind === 'timeline_post_deleted') {
+      const deletedCount = payload.deletedEntries.length;
+      const warningText =
+        deletedCount > 0
+          ? `将恢复被删除的日常动态及同步删除的 ${deletedCount} 条新建专题记录，不影响其他数据。`
+          : '将恢复被删除的日常动态及其关联卡片，不影响其他数据。';
+      return {
+        summary: row.action_summary,
+        affectedEntriesCount: deletedCount,
+        warningText,
+      };
+    }
+
     const targetLibs = this.resolveCreatedLibrariesToDelete(payload.createdLibraries);
     let newLibEntryCount = 0;
     for (const target of targetLibs) {
@@ -949,7 +988,11 @@ export class SnapshotsStore {
       `SELECT id, snapshot_json
        FROM ai_snapshots
        WHERE undone = 0
-         AND (snapshot_json LIKE '%"entry_deleted"%' OR snapshot_json LIKE '%"library_deleted"%')`
+         AND (
+           snapshot_json LIKE '%"entry_deleted"%'
+           OR snapshot_json LIKE '%"library_deleted"%'
+           OR snapshot_json LIKE '%"timeline_post_deleted"%'
+         )`
     );
     if (pendingSnapRows.length === 0) return;
 
@@ -960,7 +1003,12 @@ export class SnapshotsStore {
       } catch {
         payload = null;
       }
-      if (!payload || (payload.kind !== 'entry_deleted' && payload.kind !== 'library_deleted')) {
+      if (
+        !payload ||
+        (payload.kind !== 'entry_deleted' &&
+          payload.kind !== 'library_deleted' &&
+          payload.kind !== 'timeline_post_deleted')
+      ) {
         continue;
       }
 
@@ -968,8 +1016,13 @@ export class SnapshotsStore {
       if (payload.kind === 'entry_deleted') {
         const eid = String(payload.entry?.id ?? '');
         if (eid) targetEntryIdSet.add(eid);
-      } else {
+      } else if (payload.kind === 'library_deleted') {
         for (const e of payload.entries) {
+          const eid = String(e.id ?? '');
+          if (eid) targetEntryIdSet.add(eid);
+        }
+      } else {
+        for (const e of payload.deletedEntries) {
           const eid = String(e.id ?? '');
           if (eid) targetEntryIdSet.add(eid);
         }
@@ -1036,7 +1089,11 @@ export class SnapshotsStore {
       `SELECT id, snapshot_json
        FROM ai_snapshots
        WHERE undone = 0
-         AND (snapshot_json LIKE '%"entry_deleted"%' OR snapshot_json LIKE '%"library_deleted"%')`
+         AND (
+           snapshot_json LIKE '%"entry_deleted"%'
+           OR snapshot_json LIKE '%"library_deleted"%'
+           OR snapshot_json LIKE '%"timeline_post_deleted"%'
+         )`
     );
     if (pendingSnapRows.length === 0) return;
 
@@ -1047,7 +1104,12 @@ export class SnapshotsStore {
       } catch {
         payload = null;
       }
-      if (!payload || (payload.kind !== 'entry_deleted' && payload.kind !== 'library_deleted')) {
+      if (
+        !payload ||
+        (payload.kind !== 'entry_deleted' &&
+          payload.kind !== 'library_deleted' &&
+          payload.kind !== 'timeline_post_deleted')
+      ) {
         continue;
       }
 
@@ -1055,8 +1117,13 @@ export class SnapshotsStore {
       if (payload.kind === 'entry_deleted') {
         const eid = String(payload.entry?.id ?? '');
         if (eid) snapEntryIdSet.add(eid);
-      } else {
+      } else if (payload.kind === 'library_deleted') {
         for (const e of payload.entries) {
+          const eid = String(e.id ?? '');
+          if (eid) snapEntryIdSet.add(eid);
+        }
+      } else {
+        for (const e of payload.deletedEntries) {
           const eid = String(e.id ?? '');
           if (eid) snapEntryIdSet.add(eid);
         }
@@ -1179,6 +1246,11 @@ export class SnapshotsStore {
         payload.detachedSources,
         payload.deferredSelfRestores
       );
+      if (payload.detachedTimelineLinks) {
+        for (const link of payload.detachedTimelineLinks) {
+          this.timeline.insertRawTimelineLinkIfValid(link);
+        }
+      }
     } else if (payload.kind === 'library_deleted') {
       const l = payload.library;
       const conflict = this.driver.getFirstSync<{ id: string }>(
@@ -1205,6 +1277,11 @@ export class SnapshotsStore {
         payload.detachedSources,
         payload.deferredSelfRestores
       );
+      if (payload.detachedTimelineLinks) {
+        for (const link of payload.detachedTimelineLinks) {
+          this.timeline.insertRawTimelineLinkIfValid(link);
+        }
+      }
       for (const w of payload.widgets) {
         this.widgets.insertRawWidget(w);
       }
@@ -1309,10 +1386,13 @@ export class SnapshotsStore {
         const prevParentSlug = prev.parent_slug ? String(prev.parent_slug) : null;
         const prevShowOnHome =
           prev.show_on_home === undefined ? (prevParentSlug ? 0 : 1) : Number(prev.show_on_home);
+        const prevIsEnabled = prev.is_enabled === undefined ? 1 : Number(prev.is_enabled);
+        const prevAutoSync =
+          prev.auto_sync_timeline === undefined ? 1 : Number(prev.auto_sync_timeline);
         if (curRow) {
           this.driver.runSync(
             `UPDATE libraries
-             SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, fields_json = ?, views_json = ?, updated_at = ?
+             SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, views_json = ?, updated_at = ?
              WHERE id = ?`,
             [
               String(prev.name),
@@ -1321,6 +1401,8 @@ export class SnapshotsStore {
               String(prev.color ?? 'teal'),
               prevParentSlug,
               prevShowOnHome,
+              prevIsEnabled,
+              prevAutoSync,
               String(prev.fields_json),
               String(prev.views_json),
               Number(prev.updated_at ?? Date.now()),
@@ -1378,6 +1460,67 @@ export class SnapshotsStore {
           allowDeferredMissingTargets: true,
           preUndoFieldTypeByLibId,
         });
+      }
+    } else if (payload.kind === 'timeline_organized') {
+      if (payload.createdEntryIds.length > 0) {
+        this.entries.detachReferencesToEntriesInternal(payload.createdEntryIds);
+        for (const entryId of payload.createdEntryIds) {
+          this.driver.runSync('DELETE FROM entries WHERE id = ?', [entryId]);
+        }
+      }
+
+      const restoredReplacedIds: string[] = [];
+      if (payload.replacedEntries && payload.replacedEntries.length > 0) {
+        for (const e of payload.replacedEntries) {
+          const libExists = this.driver.getFirstSync<{ id: string }>(
+            'SELECT id FROM libraries WHERE id = ?',
+            [String(e.library_id)]
+          );
+          if (!libExists) continue;
+          this.entries.insertRawEntry(e);
+          restoredReplacedIds.push(String(e.id));
+        }
+        if (restoredReplacedIds.length > 0) {
+          this.libraries.invalidateCache();
+          this.finalizeRestoredEntriesRelationsInternal(
+            restoredReplacedIds,
+            payload.replacedDetachedSources,
+            undefined
+          );
+        }
+      }
+
+      // 还原动态本身及整理前的链接列表
+      this.timeline.insertRawTimelinePost(payload.previousPost);
+      this.driver.runSync('DELETE FROM timeline_entry_links WHERE post_id = ?', [payload.postId]);
+      for (const link of payload.previousLinks) {
+        this.timeline.insertRawTimelineLinkIfValid(link);
+      }
+    } else if (payload.kind === 'timeline_post_deleted') {
+      this.timeline.insertRawTimelinePost(payload.post);
+
+      const restoredEntryIds: string[] = [];
+      for (const e of payload.deletedEntries) {
+        const libExists = this.driver.getFirstSync<{ id: string }>(
+          'SELECT id FROM libraries WHERE id = ?',
+          [String(e.library_id)]
+        );
+        if (!libExists) continue;
+        this.entries.insertRawEntry(e);
+        restoredEntryIds.push(String(e.id));
+      }
+
+      if (restoredEntryIds.length > 0) {
+        this.libraries.invalidateCache();
+        this.finalizeRestoredEntriesRelationsInternal(
+          restoredEntryIds,
+          payload.detachedSources,
+          payload.deferredSelfRestores
+        );
+      }
+
+      for (const link of payload.links) {
+        this.timeline.insertRawTimelineLinkIfValid(link);
       }
     }
 

@@ -87,11 +87,22 @@ function runTests() {
   repo.seedIfEmpty();
 
   const libs = repo.listLibraries();
-  assert.equal(libs.length, 7, 'Should seed 7 default libraries (6 primary + 1 reading_logs sub-library)');
+  assert.equal(libs.length, 8, 'Should seed 8 default libraries (5 enabled + 3 disabled extension templates)');
   assert.equal(
-    libs.filter((l) => l.showOnHome).length,
-    6,
-    '6 primary libraries should be shown on Home by default'
+    libs.filter((l) => l.isEnabled).length,
+    5,
+    '5 default daily libraries (diary, my_assets, daily_bills, books, reading_logs) should be enabled'
+  );
+  assert.equal(
+    libs.filter((l) => l.isEnabled && l.showOnHome).length,
+    4,
+    '4 enabled primary libraries should be shown on Topics home by default'
+  );
+  assert.ok(repo.listTimelinePosts().length >= 5, 'Should seed initial Daily Timeline posts');
+  assert.equal(
+    repo.listTimelinePosts().filter((p) => p.source === 'topic_sync').length,
+    0,
+    'Seeding must not create duplicate topic_sync timeline posts'
   );
 
   // Verify reverse rollup + formula + hydrated backlink groups on Sony A7C2 asset
@@ -357,7 +368,7 @@ function runTests() {
   };
 
   const snapId = repo.applyArchitectPlan(safePlan);
-  assert.equal(repo.listLibraries().length, 8, 'workout_logs should be added');
+  assert.equal(repo.listLibraries().length, 9, 'workout_logs should be added');
   const wEntryId = repo.createEntry('workout_logs', { movement: '深蹲', weight_kg: 100, reps: 8 });
   assert.equal(repo.getHydratedEntryById(wEntryId)?.entry.computedData.volume, 800);
 
@@ -372,7 +383,7 @@ function runTests() {
 
   // Undo architect plan: workout_logs removed, but unrelatedBillId MUST survive!
   repo.undoSnapshot(snapId);
-  assert.equal(repo.listLibraries().length, 7, 'Undo should restore library count back to 7');
+  assert.equal(repo.listLibraries().length, 8, 'Undo should restore library count back to 8');
   assert.equal(repo.getLibraryBySlug('workout_logs'), null, 'workout_logs should be removed after undo');
   assert.ok(
     repo.getHydratedEntryById(unrelatedBillId),
@@ -511,11 +522,13 @@ function runTests() {
     'library_relations must record reference relation for daily_bills -> my_assets'
   );
 
-  // Full backup round-trip must preserve library_views & library_relations
+  // Full backup round-trip must preserve library_views, library_relations & timeline tables
   const backupBundle = repo.exportBackupBundle();
-  assert.equal(backupBundle.version, 1);
-  assert.ok(backupBundle.libraryViews.length >= 7);
+  assert.equal(backupBundle.version, 2);
+  assert.ok(backupBundle.libraryViews.length >= 8);
   assert.ok(backupBundle.libraryRelations.length >= 2);
+  assert.ok((backupBundle.timelinePosts?.length ?? 0) >= 5);
+  assert.ok((backupBundle.timelineEntryLinks?.length ?? 0) >= 5);
   const restoreDriver = createNodeSqliteDriver();
   const restoreRepo = new OmniRepository(restoreDriver);
   restoreRepo.importBackupBundle(backupBundle);
@@ -524,6 +537,7 @@ function runTests() {
     repo.listLibraryViews('my_assets').map((v) => v.viewType)
   );
   assert.equal(restoreRepo.listLibraryRelations().length, repo.listLibraryRelations().length);
+  assert.equal(restoreRepo.listTimelinePosts().length, repo.listTimelinePosts().length);
 
   // Verify AI Architect plan can authoritatively design/remove/rename/reorder views & undo losslessly
   const booksBeforeAi = repo.getLibraryBySlug('books')!;
@@ -617,6 +631,41 @@ function runTests() {
     'Image path inside undoable snapshot must remain protected from orphan GC'
   );
   console.log('   ✓ Single-tx upsertLibrary, getEntryTitleMap, window query & image ref tracking verified');
+
+  console.log('14. Testing Daily Timeline view (v_timeline), organization & deletion safety...');
+  const vTimelineRows = repo.executeReadOnlyQuery('SELECT _id, occurred_date, status, source FROM v_timeline');
+  assert.ok(vTimelineRows.length >= 5, 'v_timeline view must expose timeline_posts rows');
+  const pendingPostId = repo.createTimelinePost({
+    rawInput: '买了拿铁 32 元',
+    status: 'pending',
+    occurredDate: '2026-11-28',
+  });
+  assert.equal(repo.countPendingTimelinePosts(), 1);
+  const orgRes = repo.applyTimelineOrganization(pendingPostId, {
+    narrative: '买了一杯拿铁（¥32）。',
+    drafts: [
+      {
+        librarySlug: 'daily_bills',
+        reason: '记录咖啡消费',
+        data: {
+          title: '拿铁咖啡',
+          amount: 32,
+          category: '餐饮美食',
+          spent_at: '2026-11-28',
+        },
+      },
+    ],
+    referencedEntryIds: [sony.id],
+    snapshotNote: '整理咖啡日常',
+  });
+  assert.equal(orgRes.createdEntryIds.length, 1);
+  assert.equal(repo.countPendingTimelinePosts(), 0);
+  const organizedPost = repo.getTimelinePostById(pendingPostId)!;
+  assert.equal(organizedPost.links.length, 2);
+  repo.deleteTimelinePost(pendingPostId, { deleteCreatedEntries: true });
+  assert.equal(repo.getHydratedEntryById(orgRes.createdEntryIds[0]), null, 'Created entry should be deleted');
+  assert.ok(repo.getHydratedEntryById(sony.id), 'Referenced entry must NEVER be deleted');
+  console.log('   ✓ v_timeline, applyTimelineOrganization & deleteTimelinePost safety verified');
 
   console.log('\nALL CORE ENGINE TESTS PASSED!');
 }

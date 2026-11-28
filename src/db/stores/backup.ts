@@ -1,13 +1,15 @@
+import { ensureTimelineSqlView } from '../migrations';
 import type { FullBackupBundle } from '../models';
 import type { SyncSqlDriver } from '../types';
 import { dropLibrarySqlView } from '../view-compiler';
 import type { EntriesStore } from './entries-store';
 import type { LibrariesStore } from './libraries-store';
+import type { TimelineStore } from './timeline-store';
 import type { WidgetsStore } from './widgets-store';
 
 export function exportBackupBundleFromDriver(driver: SyncSqlDriver): FullBackupBundle {
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     libraries: driver.getAllSync('SELECT * FROM libraries ORDER BY sort_order ASC'),
     libraryViews: driver.getAllSync(
@@ -17,6 +19,12 @@ export function exportBackupBundleFromDriver(driver: SyncSqlDriver): FullBackupB
     entries: driver.getAllSync('SELECT * FROM entries ORDER BY created_at ASC'),
     relations: driver.getAllSync('SELECT * FROM entry_relations'),
     widgets: driver.getAllSync('SELECT * FROM dashboard_widgets ORDER BY sort_order ASC'),
+    timelinePosts: driver.getAllSync(
+      'SELECT * FROM timeline_posts ORDER BY occurred_date DESC, occurred_at DESC, created_at DESC'
+    ),
+    timelineEntryLinks: driver.getAllSync(
+      'SELECT * FROM timeline_entry_links ORDER BY post_id ASC, sort_order ASC, created_at ASC'
+    ),
   };
 }
 
@@ -25,6 +33,7 @@ export function importBackupBundleInternal(
   libraries: LibrariesStore,
   entries: EntriesStore,
   widgets: WidgetsStore,
+  timeline: TimelineStore,
   bundle: FullBackupBundle
 ): void {
   const oldLibs = driver.getAllSync<{ slug: string }>('SELECT slug FROM libraries');
@@ -32,6 +41,8 @@ export function importBackupBundleInternal(
     dropLibrarySqlView(driver, l.slug);
   }
 
+  driver.execSync('DELETE FROM timeline_entry_links;');
+  driver.execSync('DELETE FROM timeline_posts;');
   driver.execSync('DELETE FROM entry_relations;');
   driver.execSync('DELETE FROM entries;');
   driver.execSync('DELETE FROM library_views;');
@@ -57,8 +68,21 @@ export function importBackupBundleInternal(
     widgets.insertRawWidget(w);
   }
 
+  if (Array.isArray(bundle.timelinePosts)) {
+    for (const p of bundle.timelinePosts) {
+      timeline.insertRawTimelinePost(p);
+    }
+  }
+
+  if (Array.isArray(bundle.timelineEntryLinks)) {
+    for (const link of bundle.timelineEntryLinks) {
+      timeline.insertRawTimelineLinkIfValid(link);
+    }
+  }
+
   libraries.syncAllLibraryRelations();
   libraries.ensureViewsCompiled();
+  ensureTimelineSqlView(driver);
   libraries.invalidateCache();
 
   // 按库字段定义由 entries.data_json 统一重建 entry_relations 索引，确保字段值与索引严格一致

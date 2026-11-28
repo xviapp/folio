@@ -1,7 +1,21 @@
 import { formatLocalDateOffset } from '@/engine/date';
 import type { DashboardWidget, LibraryBlueprint } from '@/schema/view-dsl';
+import type { TimelineLinkRole, TimelinePostSource, TimelinePostStatus } from './models';
 
 const offsetDateStr = (daysOffset: number): string => formatLocalDateOffset(daysOffset);
+
+function offsetDateTimeMs(daysOffset: number, hour: number, minute: number): number {
+  const now = new Date();
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + daysOffset,
+    hour,
+    minute,
+    0,
+    0
+  ).getTime();
+}
 
 function makePosterSvgDataUri(title: string, subtitle: string, bgStart: string, bgEnd: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480" viewBox="0 0 360 480">
@@ -20,6 +34,20 @@ function makePosterSvgDataUri(title: string, subtitle: string, bgStart: string, 
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+export interface SeedTimelinePost {
+  occurredDate: string;
+  occurredAt: number;
+  rawInput: string;
+  narrative: string;
+  images?: string[];
+  status?: TimelinePostStatus;
+  source?: TimelinePostSource;
+  links: Array<{
+    entryTempRef: string;
+    linkRole: TimelineLinkRole;
+  }>;
+}
+
 export interface SeedBundle {
   libraries: LibraryBlueprint[];
   entriesBySlug: Record<
@@ -29,17 +57,99 @@ export interface SeedBundle {
       data: Record<string, unknown>;
     }>
   >;
+  timelinePosts: SeedTimelinePost[];
   widgets: DashboardWidget[];
 }
 
 export function buildDefaultSeedBundle(): SeedBundle {
   const libraries: LibraryBlueprint[] = [
     {
+      slug: 'diary',
+      name: '日记',
+      description: '记录每天发生的事、心情、天气与生活随笔，完整保留个人文字感受',
+      icon: '✍️',
+      color: 'emerald',
+      showOnHome: true,
+      isEnabled: true,
+      autoSyncTimeline: true,
+      fields: [
+        {
+          key: 'content',
+          label: '日记正文',
+          type: 'text',
+          multiline: true,
+          required: true,
+          placeholder: '写下今天发生的事或此刻的心情...',
+        },
+        { key: 'diary_date', label: '日期', type: 'date', required: true },
+        {
+          key: 'mood',
+          label: '心情',
+          type: 'select',
+          required: false,
+          options: [
+            { value: '开心', color: '#059669' },
+            { value: '平静', color: '#0d9488' },
+            { value: '充实', color: '#2563eb' },
+            { value: '疲惫', color: '#d97706' },
+            { value: '低落', color: '#64748b' },
+            { value: '灵感', color: '#7c3aed' },
+          ],
+        },
+        {
+          key: 'weather',
+          label: '天气',
+          type: 'select',
+          required: false,
+          options: [
+            { value: '晴', color: '#f59e0b' },
+            { value: '多云', color: '#64748b' },
+            { value: '阴', color: '#475569' },
+            { value: '雨', color: '#2563eb' },
+            { value: '雪', color: '#0ea5e9' },
+          ],
+        },
+        {
+          key: 'tags',
+          label: '标签',
+          type: 'multi_select',
+          required: false,
+          options: [
+            { value: '生活碎片', color: '#059669' },
+            { value: '阅读感悟', color: '#0d9488' },
+            { value: '周末出行', color: '#d97706' },
+            { value: '复盘思考', color: '#2563eb' },
+          ],
+        },
+        { key: 'photo', label: '配图', type: 'image', required: false },
+      ],
+      views: {
+        card: {
+          titleFieldKey: 'content',
+          subtitleFieldKey: 'diary_date',
+          coverImageFieldKey: 'photo',
+          rightBadgeFieldKey: 'mood',
+          footerMetricKeys: ['weather', 'tags'],
+          sortFieldKey: 'diary_date',
+          sortDir: 'desc',
+          highlightRules: [],
+        },
+        calendar: {
+          dateFieldKey: 'diary_date',
+          titleFieldKey: 'content',
+          tagFieldKey: 'mood',
+        },
+      },
+    },
+    {
       slug: 'my_assets',
-      name: '数码与好物装备',
-      description: '追踪长期持有物品购入价、配件累计投入、二手残值与真实日均持有成本',
-      icon: '💻',
+      name: '物品与购物',
+      description: '追踪长期持有物品与购物心愿单、购入价、后续配件投入、残值与真实日均持有成本',
+      icon: '🛍️',
       color: 'teal',
+      showOnHome: true,
+      isEnabled: true,
+      autoSyncTimeline: true,
       fields: [
         { key: 'item_name', label: '装备名称', type: 'text', required: true },
         {
@@ -63,11 +173,14 @@ export function buildDefaultSeedBundle(): SeedBundle {
           type: 'select',
           required: true,
           options: [
+            { value: '想买', color: '#2563eb' },
             { value: '主力服役', color: '#059669' },
             { value: '偶尔使用', color: '#d97706' },
             { value: '吃灰待出', color: '#e11d48' },
+            { value: '已出闲置', color: '#64748b' },
           ],
         },
+        { key: 'photo', label: '物品照片', type: 'image', required: false },
         {
           key: 'extra_spend',
           label: '关联账单投入',
@@ -101,6 +214,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         card: {
           titleFieldKey: 'item_name',
           subtitleFieldKey: 'category',
+          coverImageFieldKey: 'photo',
           rightBadgeFieldKey: 'status',
           footerMetricKeys: ['buy_price', 'extra_spend', 'daily_cost'],
           sortFieldKey: 'buy_date',
@@ -125,10 +239,14 @@ export function buildDefaultSeedBundle(): SeedBundle {
     },
     {
       slug: 'daily_bills',
-      name: '日常账单',
-      description: '个人日常开销流水，支持关联到具体装备资产自动计入持有总成本',
+      name: '消费记录',
+      description:
+        '个人日常开销流水；related_asset 仅用于关联已有物品的后续配件、维修或耗材支出，购入物品主体请直接记在「物品与购物」以免重复计费',
       icon: '🧾',
       color: 'amber',
+      showOnHome: true,
+      isEnabled: true,
+      autoSyncTimeline: true,
       fields: [
         { key: 'title', label: '消费事项', type: 'text', required: true },
         { key: 'amount', label: '金额', type: 'currency', required: true, unit: '元' },
@@ -196,127 +314,14 @@ export function buildDefaultSeedBundle(): SeedBundle {
       },
     },
     {
-      slug: 'med_cabinet',
-      name: '家庭常备药箱',
-      description: '药品库存与保质期预警，自动统计关联用药打卡次数',
-      icon: '💊',
-      color: 'rose',
-      fields: [
-        { key: 'med_name', label: '药品名称', type: 'text', required: true },
-        {
-          key: 'purpose',
-          label: '主治分类',
-          type: 'select',
-          required: true,
-          options: [
-            { value: '退烧止痛', color: '#e11d48' },
-            { value: '抗敏鼻炎', color: '#2563eb' },
-            { value: '眼部护理', color: '#0d9488' },
-            { value: '日常营养', color: '#059669' },
-          ],
-        },
-        { key: 'stock_count', label: '剩余数量', type: 'number', required: true, unit: '粒/支' },
-        { key: 'expiry_date', label: '有效期至', type: 'date', required: true },
-        { key: 'dosage_tip', label: '用法用量备注', type: 'text', required: false },
-        {
-          key: 'days_to_expiry',
-          label: '距过期天数',
-          type: 'formula',
-          required: false,
-          unit: '天',
-          formulaExpr: 'DAYS_UNTIL(expiry_date)',
-        },
-        {
-          key: 'taken_count',
-          label: '累计服用次数',
-          type: 'rollup',
-          required: false,
-          unit: '次',
-          rollupConfig: {
-            relationFieldKey: 'reverse:health_logs.medicines',
-            targetFieldKey: 'dose_units',
-            fn: 'COUNT',
-          },
-        },
-      ],
-      views: {
-        card: {
-          titleFieldKey: 'med_name',
-          subtitleFieldKey: 'dosage_tip',
-          rightBadgeFieldKey: 'purpose',
-          footerMetricKeys: ['stock_count', 'days_to_expiry', 'taken_count'],
-          sortFieldKey: 'expiry_date',
-          sortDir: 'asc',
-          highlightRules: [
-            {
-              fieldKey: 'expiry_date',
-              operator: 'days_until_lt',
-              value: 30,
-              tone: 'danger',
-              badgeText: '30天内临期',
-            },
-            {
-              fieldKey: 'stock_count',
-              operator: 'lte',
-              value: 4,
-              tone: 'warning',
-              badgeText: '库存偏低',
-            },
-          ],
-        },
-        calendar: {
-          dateFieldKey: 'expiry_date',
-          titleFieldKey: 'med_name',
-          metricFieldKey: 'stock_count',
-          tagFieldKey: 'purpose',
-        },
-      },
-    },
-    {
-      slug: 'health_logs',
-      name: '健康与用药打卡',
-      description: '记录身体不适症状、睡眠精力与关联服药流水',
-      icon: '🩺',
-      color: 'emerald',
-      fields: [
-        { key: 'log_title', label: '记录摘要', type: 'text', required: true },
-        { key: 'log_date', label: '日期', type: 'date', required: true },
-        {
-          key: 'medicines',
-          label: '服用药品',
-          type: 'relation',
-          required: false,
-          relationConfig: {
-            targetLibrarySlug: 'med_cabinet',
-            allowMultiple: true,
-          },
-        },
-        { key: 'dose_units', label: '单次剂量', type: 'number', required: false, unit: '粒/滴' },
-        { key: 'feeling_score', label: '体感状态分', type: 'rating', required: false },
-      ],
-      views: {
-        card: {
-          titleFieldKey: 'log_title',
-          subtitleFieldKey: 'log_date',
-          footerMetricKeys: ['dose_units', 'feeling_score'],
-          sortFieldKey: 'log_date',
-          sortDir: 'desc',
-          highlightRules: [],
-        },
-        calendar: {
-          dateFieldKey: 'log_date',
-          titleFieldKey: 'log_title',
-          metricFieldKey: 'feeling_score',
-        },
-      },
-    },
-    {
       slug: 'books',
       name: '阅读书架',
       description: '在读与已读书单，关联附属「阅读记录」自动汇总当前页码、阅读进度与累计时长',
       icon: '📚',
       color: 'teal',
       showOnHome: true,
+      isEnabled: true,
+      autoSyncTimeline: true,
       fields: [
         { key: 'book_title', label: '书名', type: 'text', required: true },
         { key: 'author', label: '作者', type: 'text', required: false },
@@ -423,6 +428,8 @@ export function buildDefaultSeedBundle(): SeedBundle {
       color: 'teal',
       parentLibrarySlug: 'books',
       showOnHome: false,
+      isEnabled: true,
+      autoSyncTimeline: true,
       fields: [
         {
           key: 'book',
@@ -479,10 +486,13 @@ export function buildDefaultSeedBundle(): SeedBundle {
     },
     {
       slug: 'media_vault',
-      name: '影视游灵感库',
-      description: '观影、追剧与游戏通关海报墙，支持一句话联网补全简介',
+      name: '影视游',
+      description: '观影、追剧与游戏通关海报墙，支持一句话补全简介与个人短评',
       icon: '🎬',
       color: 'blue',
+      showOnHome: true,
+      isEnabled: false,
+      autoSyncTimeline: true,
       fields: [
         { key: 'work_title', label: '作品名称', type: 'text', required: true },
         { key: 'creator', label: '导演 / 制作人', type: 'text', required: false },
@@ -529,9 +539,154 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
     },
+    {
+      slug: 'med_cabinet',
+      name: '家庭药箱',
+      description: '药品库存与保质期预警，自动统计关联用药打卡次数',
+      icon: '💊',
+      color: 'rose',
+      showOnHome: true,
+      isEnabled: false,
+      autoSyncTimeline: true,
+      fields: [
+        { key: 'med_name', label: '药品名称', type: 'text', required: true },
+        {
+          key: 'purpose',
+          label: '主治分类',
+          type: 'select',
+          required: true,
+          options: [
+            { value: '退烧止痛', color: '#e11d48' },
+            { value: '抗敏鼻炎', color: '#2563eb' },
+            { value: '眼部护理', color: '#0d9488' },
+            { value: '日常营养', color: '#059669' },
+          ],
+        },
+        { key: 'stock_count', label: '剩余数量', type: 'number', required: true, unit: '粒/支' },
+        { key: 'expiry_date', label: '有效期至', type: 'date', required: true },
+        { key: 'dosage_tip', label: '用法用量备注', type: 'text', required: false },
+        {
+          key: 'days_to_expiry',
+          label: '距过期天数',
+          type: 'formula',
+          required: false,
+          unit: '天',
+          formulaExpr: 'DAYS_UNTIL(expiry_date)',
+        },
+        {
+          key: 'taken_count',
+          label: '累计服用次数',
+          type: 'rollup',
+          required: false,
+          unit: '次',
+          rollupConfig: {
+            relationFieldKey: 'reverse:health_logs.medicines',
+            targetFieldKey: 'dose_units',
+            fn: 'COUNT',
+          },
+        },
+      ],
+      views: {
+        card: {
+          titleFieldKey: 'med_name',
+          subtitleFieldKey: 'dosage_tip',
+          rightBadgeFieldKey: 'purpose',
+          footerMetricKeys: ['stock_count', 'days_to_expiry', 'taken_count'],
+          sortFieldKey: 'expiry_date',
+          sortDir: 'asc',
+          highlightRules: [
+            {
+              fieldKey: 'expiry_date',
+              operator: 'days_until_lt',
+              value: 30,
+              tone: 'danger',
+              badgeText: '30天内临期',
+            },
+            {
+              fieldKey: 'stock_count',
+              operator: 'lte',
+              value: 4,
+              tone: 'warning',
+              badgeText: '库存偏低',
+            },
+          ],
+        },
+        calendar: {
+          dateFieldKey: 'expiry_date',
+          titleFieldKey: 'med_name',
+          metricFieldKey: 'stock_count',
+          tagFieldKey: 'purpose',
+        },
+      },
+    },
+    {
+      slug: 'health_logs',
+      name: '健康与用药打卡',
+      description: '记录身体不适症状、睡眠精力与关联服药流水',
+      icon: '🩺',
+      color: 'emerald',
+      showOnHome: true,
+      isEnabled: false,
+      autoSyncTimeline: true,
+      fields: [
+        { key: 'log_title', label: '记录摘要', type: 'text', required: true },
+        { key: 'log_date', label: '日期', type: 'date', required: true },
+        {
+          key: 'medicines',
+          label: '服用药品',
+          type: 'relation',
+          required: false,
+          relationConfig: {
+            targetLibrarySlug: 'med_cabinet',
+            allowMultiple: true,
+          },
+        },
+        { key: 'dose_units', label: '单次剂量', type: 'number', required: false, unit: '粒/滴' },
+        { key: 'feeling_score', label: '体感状态分', type: 'rating', required: false },
+      ],
+      views: {
+        card: {
+          titleFieldKey: 'log_title',
+          subtitleFieldKey: 'log_date',
+          footerMetricKeys: ['dose_units', 'feeling_score'],
+          sortFieldKey: 'log_date',
+          sortDir: 'desc',
+          highlightRules: [],
+        },
+        calendar: {
+          dateFieldKey: 'log_date',
+          titleFieldKey: 'log_title',
+          metricFieldKey: 'feeling_score',
+        },
+      },
+    },
   ];
 
   const entriesBySlug: SeedBundle['entriesBySlug'] = {
+    diary: [
+      {
+        tempRef: 'diary_2d',
+        data: {
+          content:
+            '周末去了趟山姆补货，买了牛排、蓝莓和鲜奶。晚上自己煎了块牛排配手冲咖啡，没有工作消息打扰，整个人彻底放松下来。',
+          diary_date: offsetDateStr(-2),
+          mood: '开心',
+          weather: '多云',
+          tags: ['周末出行', '生活碎片'],
+        },
+      },
+      {
+        tempRef: 'diary_today',
+        data: {
+          content:
+            '傍晚散步吹到一点微风，回家后泡了杯热茶，把《长安的荔枝》往后推了不少。把零散的消费、读书和感受都顺手记在日常里，回看的时候特别踏实。',
+          diary_date: offsetDateStr(0),
+          mood: '充实',
+          weather: '晴',
+          tags: ['生活碎片', '阅读感悟'],
+        },
+      },
+    ],
     my_assets: [
       {
         tempRef: 'asset_camera',
@@ -580,6 +735,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
     ],
     daily_bills: [
       {
+        tempRef: 'bill_lens',
         data: {
           title: '腾龙 28-75mm G2 挂机镜头',
           amount: 4580,
@@ -591,6 +747,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
       {
+        tempRef: 'bill_sdcard',
         data: {
           title: 'UHS-II 高速存储卡 + 备用电池',
           amount: 640,
@@ -602,6 +759,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
       {
+        tempRef: 'bill_dock',
         data: {
           title: '雷电 4 扩展坞与氮化镓充电器',
           amount: 799,
@@ -613,6 +771,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
       {
+        tempRef: 'bill_sams',
         data: {
           title: '周末山姆超市生鲜采购',
           amount: 368.5,
@@ -624,6 +783,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
       {
+        tempRef: 'bill_coffee',
         data: {
           title: '精品手冲咖啡豆两袋',
           amount: 128,
@@ -635,6 +795,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
       {
+        tempRef: 'bill_cloud',
         data: {
           title: '年度云盘与阅读会员续费',
           amount: 198,
@@ -643,6 +804,91 @@ export function buildDefaultSeedBundle(): SeedBundle {
           spent_at: offsetDateStr(0),
           related_asset: [],
           note: '个人知识工具固定开支',
+        },
+      },
+    ],
+    books: [
+      {
+        tempRef: 'book_lizhi',
+        data: {
+          book_title: '长安的荔枝',
+          author: '马伯庸',
+          status: '在读',
+          total_pages: 216,
+          rating: 5,
+          cover_image: makePosterSvgDataUri('长安的荔枝', '马伯庸 · 一骑红尘古今职场', '#0f766e', '#134e4a'),
+          summary_note: '从五千里荔枝转运看盛唐基层小吏的求生与坚守，算账细节极扎实。',
+        },
+      },
+      {
+        tempRef: 'book_shinan',
+        data: {
+          book_title: '食南之徒',
+          author: '马伯庸',
+          status: '已读完',
+          total_pages: 288,
+          rating: 5,
+          cover_image: makePosterSvgDataUri('食南之徒', '马伯庸 · 历史饮食奇旅', '#115e59', '#042f2e'),
+          summary_note: '从一罐枸酱串起南越与汉廷的风物人情，极适合睡前慢读。',
+        },
+      },
+    ],
+    reading_logs: [
+      {
+        tempRef: 'rlog_shinan',
+        data: {
+          book: ['@ref:book_shinan'],
+          read_date: offsetDateStr(-9),
+          end_page: 288,
+          duration_min: 65,
+          log_type: '读后复盘',
+          note: '全书读毕！唐蒙看似只是嘴馋寻味，实则从一条珠江水系的饮食流转推演出夜郎直下番禺的奇兵路线。',
+        },
+      },
+      {
+        tempRef: 'rlog_lizhi_3d',
+        data: {
+          book: ['@ref:book_lizhi'],
+          read_date: offsetDateStr(-3),
+          end_page: 108,
+          duration_min: 45,
+          log_type: '进度打卡',
+          note: '李善德带队测算水陆并联路线与双层瓮冰耗这段节奏太紧凑了，简直是一份古代冷链项目管理复盘。',
+        },
+      },
+      {
+        tempRef: 'rlog_lizhi_today',
+        data: {
+          book: ['@ref:book_lizhi'],
+          read_date: offsetDateStr(0),
+          end_page: 148,
+          duration_min: 35,
+          log_type: '金句书摘',
+          note: '“就算失败，我也想知道，自己倒在距离终点多远的地方。”\n读到岭南果农阿僮砍树那章，格外唏嘘。',
+        },
+      },
+    ],
+    media_vault: [
+      {
+        data: {
+          work_title: '机器人之梦 Robot Dreams',
+          creator: '巴勃罗·贝赫尔',
+          media_type: '电影',
+          rating: 5,
+          finished_date: offsetDateStr(-3),
+          cover_image: makePosterSvgDataUri('Robot Dreams', 'September · 无对白动画长片', '#1d4ed8', '#1e3a8a'),
+          review_note: '哪怕没有一句台词，重逢时隔窗共舞那段依然后劲十足。',
+        },
+      },
+      {
+        data: {
+          work_title: '小丑牌 Balatro',
+          creator: 'LocalThunk',
+          media_type: '游戏',
+          rating: 4,
+          finished_date: offsetDateStr(-1),
+          cover_image: makePosterSvgDataUri('Balatro', '策略构筑 · 时间黑洞', '#b45309', '#78350f'),
+          review_note: '简洁数值乘区设计教科书，非常适合通勤碎片时间来一局。',
         },
       },
     ],
@@ -698,89 +944,98 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
     ],
-    books: [
-      {
-        tempRef: 'book_lizhi',
-        data: {
-          book_title: '长安的荔枝',
-          author: '马伯庸',
-          status: '在读',
-          total_pages: 216,
-          rating: 5,
-          cover_image: makePosterSvgDataUri('长安的荔枝', '马伯庸 · 一骑红尘古今职场', '#0f766e', '#134e4a'),
-          summary_note: '从五千里荔枝转运看盛唐基层小吏的求生与坚守，算账细节极扎实。',
-        },
-      },
-      {
-        tempRef: 'book_shinan',
-        data: {
-          book_title: '食南之徒',
-          author: '马伯庸',
-          status: '已读完',
-          total_pages: 288,
-          rating: 5,
-          cover_image: makePosterSvgDataUri('食南之徒', '马伯庸 · 历史饮食奇旅', '#115e59', '#042f2e'),
-          summary_note: '从一罐枸酱串起南越与汉廷的风物人情，极适合睡前慢读。',
-        },
-      },
-    ],
-    reading_logs: [
-      {
-        data: {
-          book: ['@ref:book_shinan'],
-          read_date: offsetDateStr(-9),
-          end_page: 288,
-          duration_min: 65,
-          log_type: '读后复盘',
-          note: '全书读毕！唐蒙看似只是嘴馋寻味，实则从一条珠江水系的饮食流转推演出夜郎直下番禺的奇兵路线。',
-        },
-      },
-      {
-        data: {
-          book: ['@ref:book_lizhi'],
-          read_date: offsetDateStr(-3),
-          end_page: 108,
-          duration_min: 45,
-          log_type: '进度打卡',
-          note: '李善德带队测算水陆并联路线与双层瓮冰耗这段节奏太紧凑了，简直是一份古代冷链项目管理复盘。',
-        },
-      },
-      {
-        data: {
-          book: ['@ref:book_lizhi'],
-          read_date: offsetDateStr(0),
-          end_page: 148,
-          duration_min: 35,
-          log_type: '金句书摘',
-          note: '“就算失败，我也想知道，自己倒在距离终点多远的地方。”\n读到岭南果农阿僮砍树那章，格外唏嘘。',
-        },
-      },
-    ],
-    media_vault: [
-      {
-        data: {
-          work_title: '机器人之梦 Robot Dreams',
-          creator: '巴勃罗·贝赫尔',
-          media_type: '电影',
-          rating: 5,
-          finished_date: offsetDateStr(-3),
-          cover_image: makePosterSvgDataUri('Robot Dreams', 'September · 无对白动画长片', '#1d4ed8', '#1e3a8a'),
-          review_note: '哪怕没有一句台词，重逢时隔窗共舞那段依然后劲十足。',
-        },
-      },
-      {
-        data: {
-          work_title: '小丑牌 Balatro',
-          creator: 'LocalThunk',
-          media_type: '游戏',
-          rating: 4,
-          finished_date: offsetDateStr(-1),
-          cover_image: makePosterSvgDataUri('Balatro', '策略构筑 · 时间黑洞', '#b45309', '#78350f'),
-          review_note: '简洁数值乘区设计教科书，非常适合通勤碎片时间来一局。',
-        },
-      },
-    ],
   };
+
+  const timelinePosts: SeedTimelinePost[] = [
+    {
+      occurredDate: offsetDateStr(0),
+      occurredAt: offsetDateTimeMs(0, 21, 15),
+      rawInput:
+        '傍晚散步吹到一点微风，回家后泡了杯热茶，把《长安的荔枝》往后推了不少。把零散的消费、读书和感受都顺手记在日常里，回看的时候特别踏实。',
+      narrative:
+        '傍晚散步吹到一点微风，回家后泡了杯热茶，把《长安的荔枝》往后推了不少。把零散的消费、读书和感受都顺手记在日常里，回看的时候特别踏实。',
+      status: 'organized',
+      source: 'timeline',
+      links: [{ entryTempRef: 'diary_today', linkRole: 'created' }],
+    },
+    {
+      occurredDate: offsetDateStr(0),
+      occurredAt: offsetDateTimeMs(0, 15, 20),
+      rawInput:
+        '下午读了35分钟长安的荔枝到148页，阿僮砍树那段太唏嘘了；顺手续费了年度云盘和阅读会员198元',
+      narrative:
+        '阅读《长安的荔枝》35 分钟至第 148 页，摘下“就算失败，我也想知道，自己倒在距离终点多远的地方”；顺手续费了年度云盘与阅读会员（¥198）。',
+      status: 'organized',
+      source: 'timeline',
+      links: [
+        { entryTempRef: 'rlog_lizhi_today', linkRole: 'created' },
+        { entryTempRef: 'book_lizhi', linkRole: 'referenced' },
+        { entryTempRef: 'bill_cloud', linkRole: 'created' },
+      ],
+    },
+    {
+      occurredDate: offsetDateStr(-1),
+      occurredAt: offsetDateTimeMs(-1, 10, 40),
+      rawInput: '买了两袋手冲咖啡豆128，埃塞水洗耶加雪菲',
+      narrative: '消费 ¥128 · 精品手冲咖啡豆两袋（餐饮美食）：埃塞水洗耶加雪菲。',
+      status: 'organized',
+      source: 'timeline',
+      links: [{ entryTempRef: 'bill_coffee', linkRole: 'created' }],
+    },
+    {
+      occurredDate: offsetDateStr(-2),
+      occurredAt: offsetDateTimeMs(-2, 19, 30),
+      rawInput:
+        '周末去了趟山姆补货花了368.5，买了牛排蓝莓和鲜奶。晚上自己煎了块牛排配手冲咖啡，整个人彻底放松下来。',
+      narrative:
+        '周末去了趟山姆补货，买了牛排、蓝莓和鲜奶（¥368.5）。晚上自己煎了块牛排配手冲咖啡，没有工作消息打扰，整个人彻底放松下来。',
+      status: 'organized',
+      source: 'timeline',
+      links: [
+        { entryTempRef: 'diary_2d', linkRole: 'created' },
+        { entryTempRef: 'bill_sams', linkRole: 'created' },
+      ],
+    },
+    {
+      occurredDate: offsetDateStr(-3),
+      occurredAt: offsetDateTimeMs(-3, 22, 10),
+      rawInput: '睡前读了45分钟长安的荔枝到108页，李善德算冰耗这段节奏太紧凑了',
+      narrative:
+        '阅读《长安的荔枝》45 分钟，读至第 108 页：李善德带队测算水陆并联路线与双层瓮冰耗这段节奏太紧凑了，简直是一份古代冷链项目管理复盘。',
+      status: 'organized',
+      source: 'timeline',
+      links: [
+        { entryTempRef: 'rlog_lizhi_3d', linkRole: 'created' },
+        { entryTempRef: 'book_lizhi', linkRole: 'referenced' },
+      ],
+    },
+    {
+      occurredDate: offsetDateStr(-4),
+      occurredAt: offsetDateTimeMs(-4, 16, 25),
+      rawInput: '给 MacBook Pro 买了雷电4扩展坞和氮化镓充电器 799，完成桌面一线连',
+      narrative:
+        '给「MacBook Pro 14 M4」添置了雷电 4 扩展坞与氮化镓充电器（¥799），完成桌面一线连改造。',
+      status: 'organized',
+      source: 'timeline',
+      links: [
+        { entryTempRef: 'bill_dock', linkRole: 'created' },
+        { entryTempRef: 'asset_mac', linkRole: 'referenced' },
+      ],
+    },
+    {
+      occurredDate: offsetDateStr(-12),
+      occurredAt: offsetDateTimeMs(-12, 14, 0),
+      rawInput: '给 A7C2 配了腾龙 28-75mm G2 挂机镜头 4580',
+      narrative:
+        '给「Sony A7C2 微单机身」购入腾龙 28-75mm G2 挂机镜头（¥4580），作为旅行主力变焦头。',
+      status: 'organized',
+      source: 'timeline',
+      links: [
+        { entryTempRef: 'bill_lens', linkRole: 'created' },
+        { entryTempRef: 'asset_camera', linkRole: 'referenced' },
+      ],
+    },
+  ];
 
   const widgets: DashboardWidget[] = [
     {
@@ -835,5 +1090,5 @@ export function buildDefaultSeedBundle(): SeedBundle {
     },
   ];
 
-  return { libraries, entriesBySlug, widgets };
+  return { libraries, entriesBySlug, timelinePosts, widgets };
 }

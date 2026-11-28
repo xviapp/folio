@@ -1,3 +1,4 @@
+import type { CommitDraftEntryItem } from '@/engine/capture-drafts';
 import type { EvaluatedHighlight } from '@/engine/formula';
 import type { FieldDef, FieldType } from '@/schema/field-defs';
 import type {
@@ -51,6 +52,8 @@ export interface LibraryRecord {
   color: AccentTone;
   parentLibrarySlug: string | null;
   showOnHome: boolean;
+  isEnabled: boolean;
+  autoSyncTimeline: boolean;
   fields: FieldDef[];
   /** 由独立 library_views 表驱动的按需视图列表（有序） */
   viewList: LibraryViewRecord[];
@@ -58,6 +61,89 @@ export interface LibraryRecord {
   views: LibraryLayoutBundle;
   entryCount: number;
   updatedAt: number;
+}
+
+export interface LibraryPreferencesPatch {
+  isEnabled?: boolean;
+  autoSyncTimeline?: boolean;
+}
+
+export type TimelinePostStatus = 'pending' | 'processing' | 'organized' | 'failed';
+export type TimelinePostSource = 'timeline' | 'topic_sync';
+export type TimelineLinkRole = 'created' | 'referenced';
+
+export interface HydratedTimelineLink {
+  id: string;
+  postId: string;
+  entryId: string;
+  linkRole: TimelineLinkRole;
+  sortOrder: number;
+  createdAt: number;
+  entryTitle: string;
+  libraryId: string;
+  librarySlug: string;
+  libraryName: string;
+  libraryIcon: string;
+  libraryColor: AccentTone;
+  /** 紧凑实时摘要，如 "¥58" / "40分钟 · P148" / "开心" */
+  keySummary: string;
+}
+
+export interface TimelinePostRecord {
+  id: string;
+  occurredDate: string;
+  occurredAt: number;
+  rawInput: string;
+  narrative: string;
+  images: string[];
+  status: TimelinePostStatus;
+  source: TimelinePostSource;
+  errorMessage: string | null;
+  links: HydratedTimelineLink[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ListTimelinePostsOptions {
+  searchQuery?: string;
+  status?: TimelinePostStatus;
+  librarySlug?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CreateTimelinePostInput {
+  rawInput: string;
+  narrative?: string;
+  images?: string[];
+  occurredDate?: string;
+  occurredAt?: number;
+  status?: TimelinePostStatus;
+  source?: TimelinePostSource;
+}
+
+export interface UpdateTimelinePostPatch {
+  narrative?: string;
+  rawInput?: string;
+  occurredDate?: string;
+  occurredAt?: number;
+  images?: string[];
+  status?: TimelinePostStatus;
+  errorMessage?: string | null;
+}
+
+export interface ApplyTimelineOrganizationInput {
+  narrative: string;
+  occurredDate?: string;
+  drafts: readonly CommitDraftEntryItem[];
+  referencedEntryIds?: string[];
+  replaceExistingCreated?: boolean;
+  snapshotNote?: string;
+}
+
+export interface ApplyTimelineOrganizationResult {
+  createdEntryIds: string[];
+  snapshotId: string | null;
 }
 
 export interface ChildLibrarySection {
@@ -130,7 +216,7 @@ export interface SavedDashboardWidget extends DashboardWidget {
 }
 
 export interface FullBackupBundle {
-  version: 1;
+  version: 1 | 2;
   exportedAt: string;
   libraries: Array<Record<string, unknown>>;
   libraryViews: Array<Record<string, unknown>>;
@@ -138,6 +224,8 @@ export interface FullBackupBundle {
   entries: Array<Record<string, unknown>>;
   relations: Array<Record<string, unknown>>;
   widgets: Array<Record<string, unknown>>;
+  timelinePosts?: Array<Record<string, unknown>>;
+  timelineEntryLinks?: Array<Record<string, unknown>>;
 }
 
 export interface ArchitectFieldTypeChange {
@@ -164,6 +252,7 @@ export interface LibraryCatalogItem {
   description: string;
   icon: string;
   parentLibrarySlug?: string | null;
+  isEnabled?: boolean;
   fields: FieldDef[];
   recentEntries?: Array<{ id: string; title: string }>;
 }
@@ -197,6 +286,8 @@ export type SnapshotPayload =
       detachedSources?: DetachedSourceRecord[];
       /** 当目标条目先于本来源条目被撤销恢复时，暂存待本条目恢复后补回的正向关联或字段原值 */
       deferredSelfRestores?: DetachedSourceRecord[];
+      /** 记录级联删除前关联该条目的时间线链接，撤销删除时同步还原 */
+      detachedTimelineLinks?: Array<Record<string, unknown>>;
     }
   | {
       kind: 'library_deleted';
@@ -212,6 +303,8 @@ export type SnapshotPayload =
       detachedSources?: DetachedSourceRecord[];
       /** 当目标条目先于本库条目被撤销恢复时，暂存待本库条目恢复后补回的正向关联或字段原值 */
       deferredSelfRestores?: DetachedSourceRecord[];
+      /** 记录级联删除前关联该库条目的时间线链接，撤销删库时同步还原 */
+      detachedTimelineLinks?: Array<Record<string, unknown>>;
     }
   | {
       kind: 'architect_plan';
@@ -222,6 +315,23 @@ export type SnapshotPayload =
       createdWidgetIds: string[];
       /** 记录方案变更 relation 字段时从记录裁剪/转换的原值与顺序，撤销方案时无损还原 */
       trimmedSources?: DetachedSourceRecord[];
+    }
+  | {
+      kind: 'timeline_organized';
+      postId: string;
+      previousPost: Record<string, unknown>;
+      previousLinks: Array<Record<string, unknown>>;
+      createdEntryIds: string[];
+      replacedEntries?: Array<Record<string, unknown>>;
+      replacedDetachedSources?: DetachedSourceRecord[];
+    }
+  | {
+      kind: 'timeline_post_deleted';
+      post: Record<string, unknown>;
+      links: Array<Record<string, unknown>>;
+      deletedEntries: Array<Record<string, unknown>>;
+      detachedSources?: DetachedSourceRecord[];
+      deferredSelfRestores?: DetachedSourceRecord[];
     };
 
 export interface RawEntryRow {
@@ -231,6 +341,32 @@ export interface RawEntryRow {
   data_json: string;
   created_at: number;
   updated_at: number;
+}
+
+export interface RawTimelinePostRow {
+  id: string;
+  occurred_date: string;
+  occurred_at: number;
+  raw_input: string;
+  narrative: string;
+  images_json: string;
+  status: TimelinePostStatus;
+  source: TimelinePostSource;
+  error_message: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface RawTimelineLinkRow {
+  id: string;
+  post_id: string;
+  entry_id: string;
+  link_role: TimelineLinkRole;
+  sort_order: number;
+  created_at: number;
+  title_summary: string;
+  library_id: string;
+  data_json: string;
 }
 
 export interface ForwardRelRow {

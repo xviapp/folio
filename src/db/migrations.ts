@@ -1,7 +1,23 @@
 import type { SyncSqlDriver } from './types';
 
-export const LATEST_SCHEMA_VERSION = 1;
+export const LATEST_SCHEMA_VERSION = 2;
 export const MAX_AI_SNAPSHOTS = 20;
+
+export const TIMELINE_VIEW_SQL = `
+DROP VIEW IF EXISTS v_timeline;
+CREATE VIEW v_timeline AS
+SELECT
+  id AS _id,
+  occurred_date,
+  occurred_at,
+  narrative,
+  raw_input,
+  status,
+  source,
+  created_at,
+  updated_at
+FROM timeline_posts;
+`;
 
 export const CORE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS libraries (
@@ -13,6 +29,8 @@ CREATE TABLE IF NOT EXISTS libraries (
   color TEXT NOT NULL DEFAULT 'teal',
   parent_slug TEXT DEFAULT NULL,
   show_on_home INTEGER NOT NULL DEFAULT 1,
+  is_enabled INTEGER NOT NULL DEFAULT 1,
+  auto_sync_timeline INTEGER NOT NULL DEFAULT 1,
   fields_json TEXT NOT NULL,
   views_json TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
@@ -111,14 +129,72 @@ CREATE TABLE IF NOT EXISTS ai_snapshots (
   undone INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS timeline_posts (
+  id TEXT PRIMARY KEY NOT NULL,
+  occurred_date TEXT NOT NULL,
+  occurred_at INTEGER NOT NULL,
+  raw_input TEXT NOT NULL DEFAULT '',
+  narrative TEXT NOT NULL DEFAULT '',
+  images_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'organized',
+  source TEXT NOT NULL DEFAULT 'timeline',
+  error_message TEXT DEFAULT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_posts_occurred
+  ON timeline_posts(occurred_date DESC, occurred_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_posts_status
+  ON timeline_posts(status);
+
+CREATE TABLE IF NOT EXISTS timeline_entry_links (
+  id TEXT PRIMARY KEY NOT NULL,
+  post_id TEXT NOT NULL REFERENCES timeline_posts(id) ON DELETE CASCADE,
+  entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+  link_role TEXT NOT NULL DEFAULT 'created',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE(post_id, entry_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_links_post
+  ON timeline_entry_links(post_id, sort_order ASC);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_links_entry
+  ON timeline_entry_links(entry_id);
 `;
 
+export function ensureTimelineSqlView(driver: SyncSqlDriver): void {
+  driver.execSync(TIMELINE_VIEW_SQL);
+}
+
 /**
- * 初始化核心 SQLite 表结构并写入当前 schema 版本号
+ * 初始化核心 SQLite 表结构，幂等迁移 v1 -> v2 新增列与时间线表/视图，并更新 schema 版本号
  */
 export function initCoreSchema(driver: SyncSqlDriver): void {
   driver.withTransactionSync(() => {
     driver.execSync(CORE_SCHEMA_SQL);
+
+    // 幂等补齐 v1 数据库 libraries 表缺失的新列
+    const libCols = new Set(
+      driver
+        .getAllSync<{ name: string }>('PRAGMA table_info(libraries)')
+        .map((c) => c.name)
+    );
+    if (!libCols.has('is_enabled')) {
+      driver.execSync('ALTER TABLE libraries ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1;');
+    }
+    if (!libCols.has('auto_sync_timeline')) {
+      driver.execSync(
+        'ALTER TABLE libraries ADD COLUMN auto_sync_timeline INTEGER NOT NULL DEFAULT 1;'
+      );
+    }
+
+    ensureTimelineSqlView(driver);
+
     const row = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');
     if (Number(row?.user_version ?? 0) < LATEST_SCHEMA_VERSION) {
       driver.execSync(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION};`);

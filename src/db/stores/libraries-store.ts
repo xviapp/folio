@@ -12,6 +12,7 @@ import {
   type LibraryViewType,
 } from '@/schema/view-dsl';
 import type {
+  LibraryPreferencesPatch,
   LibraryRecord,
   LibraryRelationRecord,
   LibraryViewInput,
@@ -58,6 +59,8 @@ export class LibrariesStore {
       color: AccentTone;
       parent_slug: string | null;
       show_on_home: number;
+      is_enabled?: number;
+      auto_sync_timeline?: number;
       fields_json: string;
       views_json: string;
       updated_at: number;
@@ -157,6 +160,8 @@ export class LibrariesStore {
         color: r.color,
         parentLibrarySlug: r.parent_slug || null,
         showOnHome: r.show_on_home !== 0,
+        isEnabled: r.is_enabled === undefined ? true : r.is_enabled !== 0,
+        autoSyncTimeline: r.auto_sync_timeline === undefined ? true : r.auto_sync_timeline !== 0,
         fields,
         viewList,
         views: mergedViews,
@@ -685,7 +690,12 @@ export class LibrariesStore {
       sort_order: number;
       parent_slug: string | null;
       show_on_home: number;
-    }>('SELECT id, sort_order, parent_slug, show_on_home FROM libraries WHERE slug = ?', [bp.slug]);
+      is_enabled: number;
+      auto_sync_timeline: number;
+    }>(
+      'SELECT id, sort_order, parent_slug, show_on_home, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?',
+      [bp.slug]
+    );
 
     const id = existing ? existing.id : createId('lib');
     let order = options?.sortOrder ?? existing?.sort_order;
@@ -737,10 +747,28 @@ export class LibrariesStore {
             ? 0
             : 1;
 
+    const isEnabled =
+      bp.isEnabled !== undefined
+        ? bp.isEnabled
+          ? 1
+          : 0
+        : existing
+          ? Number(existing.is_enabled ?? 1)
+          : 1;
+
+    const autoSyncTimeline =
+      bp.autoSyncTimeline !== undefined
+        ? bp.autoSyncTimeline
+          ? 1
+          : 0
+        : existing
+          ? Number(existing.auto_sync_timeline ?? 1)
+          : 1;
+
     if (existing) {
       this.driver.runSync(
         `UPDATE libraries
-         SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, fields_json = ?, views_json = ?, updated_at = ?
+         SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, views_json = ?, updated_at = ?
          WHERE id = ?`,
         [
           bp.name,
@@ -749,6 +777,8 @@ export class LibrariesStore {
           bp.color || 'teal',
           parentSlug,
           showOnHome,
+          isEnabled,
+          autoSyncTimeline,
           JSON.stringify(normalizedFields),
           JSON.stringify(bp.views),
           now,
@@ -757,8 +787,8 @@ export class LibrariesStore {
       );
     } else {
       this.driver.runSync(
-        `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, fields_json, views_json, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, views_json, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           bp.slug,
@@ -768,6 +798,8 @@ export class LibrariesStore {
           bp.color || 'teal',
           parentSlug,
           showOnHome,
+          isEnabled,
+          autoSyncTimeline,
           JSON.stringify(normalizedFields),
           JSON.stringify(bp.views),
           order,
@@ -792,13 +824,41 @@ export class LibrariesStore {
     return id;
   }
 
+  setLibraryPreferencesInternal(slug: string, prefs: LibraryPreferencesPatch): void {
+    const existing = this.driver.getFirstSync<{
+      id: string;
+      is_enabled: number;
+      auto_sync_timeline: number;
+    }>('SELECT id, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?', [slug]);
+    if (!existing) {
+      throw new Error(`记录本不存在: ${slug}`);
+    }
+    const nextIsEnabled =
+      prefs.isEnabled !== undefined ? (prefs.isEnabled ? 1 : 0) : Number(existing.is_enabled ?? 1);
+    const nextAutoSync =
+      prefs.autoSyncTimeline !== undefined
+        ? prefs.autoSyncTimeline
+          ? 1
+          : 0
+        : Number(existing.auto_sync_timeline ?? 1);
+
+    this.driver.runSync(
+      'UPDATE libraries SET is_enabled = ?, auto_sync_timeline = ?, updated_at = ? WHERE id = ?',
+      [nextIsEnabled, nextAutoSync, Date.now(), existing.id]
+    );
+    this.invalidateCache();
+  }
+
   insertRawLibrary(l: Record<string, unknown>): void {
     const parentSlug = l.parent_slug ? String(l.parent_slug) : null;
     const showOnHome =
       l.show_on_home === undefined ? (parentSlug ? 0 : 1) : Number(l.show_on_home);
+    const isEnabled = l.is_enabled === undefined ? 1 : Number(l.is_enabled);
+    const autoSyncTimeline =
+      l.auto_sync_timeline === undefined ? 1 : Number(l.auto_sync_timeline);
     this.driver.runSync(
-      `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, fields_json, views_json, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, views_json, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(l.id),
         String(l.slug),
@@ -808,6 +868,8 @@ export class LibrariesStore {
         String(l.color ?? 'teal'),
         parentSlug,
         showOnHome,
+        isEnabled,
+        autoSyncTimeline,
         String(l.fields_json),
         String(l.views_json),
         Number(l.sort_order ?? 0),

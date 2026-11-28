@@ -130,6 +130,14 @@ export const LibraryBlueprintSchema = z.object({
     .boolean()
     .optional()
     .describe('是否在首页网格独立展示卡片；独立主表默认 true，附属子表建议填 false 收纳进主表内部'),
+  isEnabled: z
+    .boolean()
+    .optional()
+    .describe('是否启用该专题（默认 true；未启用的内置扩展模板不会显示在专题页与默认日常归档中）'),
+  autoSyncTimeline: z
+    .boolean()
+    .optional()
+    .describe('在该专题中直接新增记录时，是否自动同步生成一条日常时间线动态（默认 true）'),
   fields: z.array(FieldDefSchema).min(1),
   viewList: z
     .array(LibraryViewBlueprintSchema)

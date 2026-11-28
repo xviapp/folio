@@ -731,6 +731,7 @@ export class EntriesStore {
   deleteEntryWithDetachInternal(entryId: string): {
     entryRow: Record<string, unknown>;
     detachedSources: DetachedSourceRecord[];
+    detachedTimelineLinks: Array<Record<string, unknown>>;
   } | null {
     const entryRow = this.driver.getFirstSync<Record<string, unknown>>(
       'SELECT * FROM entries WHERE id = ?',
@@ -738,9 +739,91 @@ export class EntriesStore {
     );
     if (!entryRow) return null;
 
+    const detachedTimelineLinks = this.driver.getAllSync<Record<string, unknown>>(
+      'SELECT * FROM timeline_entry_links WHERE entry_id = ? ORDER BY sort_order ASC',
+      [entryId]
+    );
     const detachedSources = this.detachReferencesToEntriesInternal([entryId]);
     this.driver.runSync('DELETE FROM entries WHERE id = ?', [entryId]);
-    return { entryRow, detachedSources };
+    return { entryRow, detachedSources, detachedTimelineLinks };
+  }
+
+  /**
+   * 读取单条已落盘记录的解析后数据、创建时间与正向关联标题映射（供专题新增自动同步时间线使用）
+   */
+  getEntryDataAndLinkedTitlesInternal(entryId: string): {
+    data: Record<string, unknown>;
+    createdAt: number;
+    linkedTitlesByField: Record<string, string[]>;
+  } | null {
+    const row = this.driver.getFirstSync<{ data_json: string; created_at: number }>(
+      'SELECT data_json, created_at FROM entries WHERE id = ?',
+      [entryId]
+    );
+    if (!row) return null;
+
+    let data: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(row.data_json);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        data = parsed as Record<string, unknown>;
+      }
+    } catch {
+      data = {};
+    }
+
+    const relRows = this.driver.getAllSync<{ field_key: string; target_title: string }>(
+      `SELECT r.field_key, t.title_summary AS target_title
+       FROM entry_relations r
+       JOIN entries t ON t.id = r.target_entry_id
+       WHERE r.source_entry_id = ?
+       ORDER BY r.sort_order ASC`,
+      [entryId]
+    );
+    const linkedTitlesByField: Record<string, string[]> = {};
+    for (const r of relRows) {
+      if (!linkedTitlesByField[r.field_key]) {
+        linkedTitlesByField[r.field_key] = [];
+      }
+      if (r.target_title) {
+        linkedTitlesByField[r.field_key].push(r.target_title);
+      }
+    }
+
+    return {
+      data,
+      createdAt: Number(row.created_at ?? Date.now()),
+      linkedTitlesByField,
+    };
+  }
+
+  /**
+   * 批量收集一组源条目在 entry_relations 中的正向关联目标 ID（有序去重）
+   */
+  collectForwardRelationTargetIdsInternal(sourceEntryIds: readonly string[]): string[] {
+    const uniqueSources = Array.from(new Set(sourceEntryIds.filter(Boolean)));
+    if (uniqueSources.length === 0) return [];
+
+    const targets: string[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < uniqueSources.length; i += ENTRY_QUERY_CHUNK_SIZE) {
+      const chunk = uniqueSources.slice(i, i + ENTRY_QUERY_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.driver.getAllSync<{ target_entry_id: string }>(
+        `SELECT target_entry_id
+         FROM entry_relations
+         WHERE source_entry_id IN (${placeholders})
+         ORDER BY sort_order ASC`,
+        chunk
+      );
+      for (const r of rows) {
+        if (r.target_entry_id && !seen.has(r.target_entry_id)) {
+          seen.add(r.target_entry_id);
+          targets.push(r.target_entry_id);
+        }
+      }
+    }
+    return targets;
   }
 
   commitOmniDraftsInternal(drafts: readonly CommitDraftEntryItem[]): string[] {
