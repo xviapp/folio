@@ -1,4 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
+import type { Href } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -22,7 +23,7 @@ import {
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Palette } from '@/constants/design-tokens';
-import { useRepository, useWidgetRevision } from '@/context/omni-context';
+import { useRepository } from '@/context/omni-context';
 import type { SnapshotUndoImpact } from '@/db/models';
 import {
   exportBackupBundleToDevice,
@@ -31,6 +32,7 @@ import {
   saveLastBackupAt,
 } from '@/engine/backup-io';
 import { cleanupOrphanedImages } from '@/engine/image-storage';
+import { useSafeNavigation } from '@/utils/navigation';
 
 const EFFORT_LABELS: Record<ReasoningEffort, string> = {
   low: '快速',
@@ -39,8 +41,8 @@ const EFFORT_LABELS: Record<ReasoningEffort, string> = {
 };
 
 export default function SettingsScreen() {
+  const nav = useSafeNavigation();
   const { repo, libraries, revision, hasApiKey, refreshApiKeyState } = useRepository();
-  const widgetRevision = useWidgetRevision();
 
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -82,9 +84,13 @@ export default function SettingsScreen() {
     () => (!repo || revision < 0 ? [] : repo.listSnapshots()),
     [repo, revision]
   );
-  const widgetCount = useMemo(
-    () => (!repo || widgetRevision < 0 ? 0 : repo.listAllDashboardWidgets().length),
-    [repo, widgetRevision]
+  const enabledCount = useMemo(
+    () => libraries.filter((l) => l.isEnabled).length,
+    [libraries]
+  );
+  const timelinePostCount = useMemo(
+    () => (!repo || revision < 0 ? 0 : repo.listTimelinePosts({ limit: 5000 }).length),
+    [repo, revision]
   );
   const totalEntryCount = useMemo(
     () => libraries.reduce((sum, l) => sum + l.entryCount, 0),
@@ -184,7 +190,7 @@ export default function SettingsScreen() {
       cleanupOrphanedImages(repo.collectReferencedImagePaths());
       setFeedback({
         type: 'ok',
-        text: `已恢复 ${parsed.libraries.length} 个记录本、${parsed.entries.length} 条记录`,
+        text: `已恢复 ${parsed.libraries.length} 个分类、${parsed.entries.length} 条记录`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -195,7 +201,8 @@ export default function SettingsScreen() {
     ? Math.max(0, Math.floor((nowTs - lastBackupAt) / 86_400_000))
     : null;
   const needsBackupHint =
-    totalEntryCount > 0 && (backupAgeDays === null || backupAgeDays >= 14);
+    (totalEntryCount > 0 || timelinePostCount > 0) &&
+    (backupAgeDays === null || backupAgeDays >= 14);
   const backupStatusLabel =
     backupAgeDays === null
       ? '尚未备份'
@@ -249,18 +256,18 @@ export default function SettingsScreen() {
         <View style={styles.summaryCard}>
           <View style={styles.summaryRow}>
             <View style={styles.summaryCol}>
-              <Text style={styles.summaryNum}>{libraries.length}</Text>
-              <Text style={styles.summaryLabel}>记录本</Text>
+              <Text style={styles.summaryNum}>{enabledCount}</Text>
+              <Text style={styles.summaryLabel}>已启用分类</Text>
+            </View>
+            <View style={styles.summaryDivider} />
+            <View style={styles.summaryCol}>
+              <Text style={styles.summaryNum}>{timelinePostCount}</Text>
+              <Text style={styles.summaryLabel}>日常动态</Text>
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryCol}>
               <Text style={styles.summaryNum}>{totalEntryCount}</Text>
-              <Text style={styles.summaryLabel}>记录条数</Text>
-            </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryCol}>
-              <Text style={styles.summaryNum}>{widgetCount}</Text>
-              <Text style={styles.summaryLabel}>定制统计</Text>
+              <Text style={styles.summaryLabel}>专题记录</Text>
             </View>
           </View>
           <View style={styles.localFootRow}>
@@ -269,7 +276,29 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* 2. 智能助手连接 */}
+        {/* 2. 日常记录与结构 */}
+        <Text style={styles.groupHeading}>日常记录与结构</Text>
+        <View style={styles.groupCard}>
+          <Pressable
+            onPress={() => nav.push('/settings/categories' as Href)}
+            style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.78 }]}
+            accessibilityLabel="记录分类与结构管理"
+          >
+            <View style={[styles.rowIconWrap, { backgroundColor: Palette.brandSoft }]}>
+              <Feather name="layers" size={16} color={Palette.brand} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.rowTitle}>记录分类与结构管理</Text>
+              <Text style={styles.rowSub}>
+                开关内置模板、调整数据表字段与视图、或用 AI 定制新分类（已启用 {enabledCount} / 共{' '}
+                {libraries.length} 项）
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={Palette.inkMuted} />
+          </Pressable>
+        </View>
+
+        {/* 3. 智能助手连接 */}
         <Text style={styles.groupHeading}>智能助手</Text>
         <View style={styles.groupCard}>
           <Pressable
@@ -313,7 +342,7 @@ export default function SettingsScreen() {
               <Text style={styles.rowSub}>
                 {hasApiKey
                   ? `${EFFORT_LABELS[effort]}模式 · ${enableWebEnrich ? '已开联网补充' : '仅本地解析'}`
-                  : '填入 API Key 开启语音记账、识图与定制'}
+                  : '填入 API Key 开启日常自动整理、识图与定制'}
               </Text>
             </View>
             <Feather
@@ -507,7 +536,7 @@ export default function SettingsScreen() {
               <Text style={styles.rowSub}>
                 {needsBackupHint
                   ? '建议定期导出 JSON 备份，防止更换设备或卸载丢数据'
-                  : '将所有记录本、内容和统计打包留存'}
+                  : '将所有日常动态、分类记录和统计打包留存'}
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color={Palette.inkMuted} />
@@ -530,7 +559,7 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.versionFoot}>拾录 Folio v1.0 · 纯本地离线记录本</Text>
+        <Text style={styles.versionFoot}>拾录 Folio v1.0 · 纯本地离线日常记录</Text>
       </ScrollView>
 
       <ConfirmDialog
