@@ -992,6 +992,7 @@ export class SnapshotsStore {
            snapshot_json LIKE '%"entry_deleted"%'
            OR snapshot_json LIKE '%"library_deleted"%'
            OR snapshot_json LIKE '%"timeline_post_deleted"%'
+           OR snapshot_json LIKE '%"timeline_organized"%'
          )`
     );
     if (pendingSnapRows.length === 0) return;
@@ -1007,7 +1008,8 @@ export class SnapshotsStore {
         !payload ||
         (payload.kind !== 'entry_deleted' &&
           payload.kind !== 'library_deleted' &&
-          payload.kind !== 'timeline_post_deleted')
+          payload.kind !== 'timeline_post_deleted' &&
+          payload.kind !== 'timeline_organized')
       ) {
         continue;
       }
@@ -1021,8 +1023,13 @@ export class SnapshotsStore {
           const eid = String(e.id ?? '');
           if (eid) targetEntryIdSet.add(eid);
         }
-      } else {
+      } else if (payload.kind === 'timeline_post_deleted') {
         for (const e of payload.deletedEntries) {
+          const eid = String(e.id ?? '');
+          if (eid) targetEntryIdSet.add(eid);
+        }
+      } else {
+        for (const e of payload.replacedEntries ?? []) {
           const eid = String(e.id ?? '');
           if (eid) targetEntryIdSet.add(eid);
         }
@@ -1030,8 +1037,12 @@ export class SnapshotsStore {
       if (targetEntryIdSet.size === 0) continue;
 
       let snapChanged = false;
-      const nextDetached: DetachedSourceRecord[] = payload.detachedSources
-        ? payload.detachedSources.map((s) => cloneDetachedSourceRecord(s))
+      const existingDetachedList =
+        payload.kind === 'timeline_organized'
+          ? payload.replacedDetachedSources
+          : payload.detachedSources;
+      const nextDetached: DetachedSourceRecord[] = existingDetachedList
+        ? existingDetachedList.map((s) => cloneDetachedSourceRecord(s))
         : [];
       const existingById = new Map<string, DetachedSourceRecord>();
       for (const item of nextDetached) {
@@ -1064,10 +1075,10 @@ export class SnapshotsStore {
       }
 
       if (snapChanged) {
-        const nextPayload: SnapshotPayload = {
-          ...payload,
-          detachedSources: nextDetached,
-        };
+        const nextPayload: SnapshotPayload =
+          payload.kind === 'timeline_organized'
+            ? { ...payload, replacedDetachedSources: nextDetached }
+            : { ...payload, detachedSources: nextDetached };
         this.driver.runSync('UPDATE ai_snapshots SET snapshot_json = ? WHERE id = ?', [
           JSON.stringify(nextPayload),
           snapRow.id,
@@ -1078,7 +1089,7 @@ export class SnapshotsStore {
 
   /**
    * 当目标条目先于来源条目被撤销恢复时，将来源条目待恢复的关联与 convertedFields 转发挂接到尚未撤销、
-   * 且包含该来源条目的 entry_deleted / library_deleted 快照中（deferredSelfRestores）。
+   * 且包含该来源条目的 entry_deleted / library_deleted / timeline_post_deleted / timeline_organized 快照中。
    */
   private attachDeferredSelfRestoresToSnapshotsInternal(
     pendingSources: readonly DetachedSourceRecord[]
@@ -1093,6 +1104,7 @@ export class SnapshotsStore {
            snapshot_json LIKE '%"entry_deleted"%'
            OR snapshot_json LIKE '%"library_deleted"%'
            OR snapshot_json LIKE '%"timeline_post_deleted"%'
+           OR snapshot_json LIKE '%"timeline_organized"%'
          )`
     );
     if (pendingSnapRows.length === 0) return;
@@ -1108,7 +1120,8 @@ export class SnapshotsStore {
         !payload ||
         (payload.kind !== 'entry_deleted' &&
           payload.kind !== 'library_deleted' &&
-          payload.kind !== 'timeline_post_deleted')
+          payload.kind !== 'timeline_post_deleted' &&
+          payload.kind !== 'timeline_organized')
       ) {
         continue;
       }
@@ -1122,8 +1135,13 @@ export class SnapshotsStore {
           const eid = String(e.id ?? '');
           if (eid) snapEntryIdSet.add(eid);
         }
-      } else {
+      } else if (payload.kind === 'timeline_post_deleted') {
         for (const e of payload.deletedEntries) {
+          const eid = String(e.id ?? '');
+          if (eid) snapEntryIdSet.add(eid);
+        }
+      } else {
+        for (const e of payload.replacedEntries ?? []) {
           const eid = String(e.id ?? '');
           if (eid) snapEntryIdSet.add(eid);
         }
@@ -1131,8 +1149,12 @@ export class SnapshotsStore {
       if (snapEntryIdSet.size === 0) continue;
 
       let snapChanged = false;
-      const nextSelfRestores: DetachedSourceRecord[] = payload.deferredSelfRestores
-        ? payload.deferredSelfRestores.map((s) => cloneDetachedSourceRecord(s))
+      const existingSelfList =
+        payload.kind === 'timeline_organized'
+          ? payload.replacedDeferredSelfRestores
+          : payload.deferredSelfRestores;
+      const nextSelfRestores: DetachedSourceRecord[] = existingSelfList
+        ? existingSelfList.map((s) => cloneDetachedSourceRecord(s))
         : [];
       const existingById = new Map<string, DetachedSourceRecord>();
       for (const item of nextSelfRestores) {
@@ -1153,10 +1175,10 @@ export class SnapshotsStore {
       }
 
       if (snapChanged) {
-        const nextPayload: SnapshotPayload = {
-          ...payload,
-          deferredSelfRestores: nextSelfRestores,
-        };
+        const nextPayload: SnapshotPayload =
+          payload.kind === 'timeline_organized'
+            ? { ...payload, replacedDeferredSelfRestores: nextSelfRestores }
+            : { ...payload, deferredSelfRestores: nextSelfRestores };
         this.driver.runSync('UPDATE ai_snapshots SET snapshot_json = ? WHERE id = ?', [
           JSON.stringify(nextPayload),
           snapRow.id,
@@ -1385,10 +1407,10 @@ export class SnapshotsStore {
 
         const prevParentSlug = prev.parent_slug ? String(prev.parent_slug) : null;
         const prevShowOnHome =
-          prev.show_on_home === undefined ? (prevParentSlug ? 0 : 1) : Number(prev.show_on_home);
-        const prevIsEnabled = prev.is_enabled === undefined ? 1 : Number(prev.is_enabled);
+          prev.show_on_home == null ? (prevParentSlug ? 0 : 1) : Number(prev.show_on_home);
+        const prevIsEnabled = prev.is_enabled == null ? 1 : Number(prev.is_enabled);
         const prevAutoSync =
-          prev.auto_sync_timeline === undefined ? 1 : Number(prev.auto_sync_timeline);
+          prev.auto_sync_timeline == null ? 1 : Number(prev.auto_sync_timeline);
         if (curRow) {
           this.driver.runSync(
             `UPDATE libraries
@@ -1485,7 +1507,7 @@ export class SnapshotsStore {
           this.finalizeRestoredEntriesRelationsInternal(
             restoredReplacedIds,
             payload.replacedDetachedSources,
-            undefined
+            payload.replacedDeferredSelfRestores
           );
         }
       }

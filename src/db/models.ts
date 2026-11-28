@@ -324,6 +324,7 @@ export type SnapshotPayload =
       createdEntryIds: string[];
       replacedEntries?: Array<Record<string, unknown>>;
       replacedDetachedSources?: DetachedSourceRecord[];
+      replacedDeferredSelfRestores?: DetachedSourceRecord[];
     }
   | {
       kind: 'timeline_post_deleted';

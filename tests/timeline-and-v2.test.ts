@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { initCoreSchema, LATEST_SCHEMA_VERSION } from '../src/db/migrations';
 import { OmniRepository, type FullBackupBundle } from '../src/db/repository';
 import { sanitizeReadOnlySql, type SqlParam, type SyncSqlDriver } from '../src/db/types';
+import { compileLibrarySqlView, dropLibrarySqlView } from '../src/db/view-compiler';
 import {
   buildEntryKeySummary,
   buildLocalTimelineNarrative,
@@ -885,5 +886,167 @@ describe('8. Backup export/import round-trip (v2 and legacy v1 compatibility)', 
     assert.equal(freshRepo.getLibraryBySlug('media_vault')?.autoSyncTimeline, true);
     assert.equal(freshRepo.listLibraries().length, 8);
     assert.deepEqual(freshRepo.executeReadOnlyQuery('SELECT * FROM v_timeline'), []);
+
+    // Legacy backup rows with explicit null values for is_enabled / auto_sync_timeline / show_on_home
+    // must safely default (instead of Number(null) === 0 disabling the library)
+    const nullColumnsV1Bundle: FullBackupBundle = {
+      ...legacyV1Bundle,
+      libraries: legacyV1Bundle.libraries.map((lib) => ({
+        ...lib,
+        is_enabled: null,
+        auto_sync_timeline: null,
+        show_on_home: null,
+      })),
+    };
+    freshRepo.importBackupBundle(nullColumnsV1Bundle);
+    const diaryAfterNull = freshRepo.getLibraryBySlug('diary')!;
+    const rlogsAfterNull = freshRepo.getLibraryBySlug('reading_logs')!;
+    assert.equal(diaryAfterNull.isEnabled, true);
+    assert.equal(diaryAfterNull.autoSyncTimeline, true);
+    assert.equal(diaryAfterNull.showOnHome, true);
+    assert.equal(rlogsAfterNull.isEnabled, true);
+    assert.equal(rlogsAfterNull.autoSyncTimeline, true);
+    assert.equal(rlogsAfterNull.showOnHome, false, 'Child library with null show_on_home defaults to false');
+  });
+});
+
+describe('9. Verifier-hardened edge cases: timeline_organized deferred relay & reserved timeline slug', () => {
+  it('relays deferred restores in both directions across timeline_organized (replaceExistingCreated) and entry_deleted reverse-order undos', () => {
+    const { repo } = createSeededRepo();
+    const b1 = repo.listHydratedEntries('books')[0];
+
+    // Repro 1: Org 1 creates L1 -> B1; deleteEntry(B1) detaches B1 from L1;
+    // Org 2 with replaceExistingCreated deletes L1 into replacedEntries;
+    // undo deleteEntry(B1) FIRST, then undo Org 2 => L1 must regain its link to B1!
+    const post1 = repo.createTimelinePost({
+      rawInput: '阅读记录测试 1',
+      occurredDate: '2026-11-28',
+      status: 'pending',
+    });
+    const org1 = repo.applyTimelineOrganization(post1, {
+      narrative: '读了第一段',
+      drafts: [
+        {
+          librarySlug: 'reading_logs',
+          reason: '关联 B1',
+          data: { book: [b1.id], read_date: '2026-11-28', end_page: 20, note: 'Repro 1 笔记' },
+        },
+      ],
+    });
+    const l1Id = org1.createdEntryIds[0];
+
+    const snapDelB1 = repo.deleteEntry(b1.id)!;
+    assert.deepEqual(repo.getHydratedEntryById(l1Id)?.entry.rawData.book, []);
+
+    const org2 = repo.applyTimelineOrganization(post1, {
+      narrative: '重新整理替换 L1',
+      replaceExistingCreated: true,
+      drafts: [
+        {
+          librarySlug: 'daily_bills',
+          reason: '替换成账单',
+          data: { title: '替换账单', amount: 10, category: '餐饮美食', spent_at: '2026-11-28' },
+        },
+      ],
+    });
+    assert.equal(repo.getHydratedEntryById(l1Id), null);
+
+    // Reverse-order undo: restore B1 before restoring L1 via org2 undo
+    repo.undoSnapshot(snapDelB1);
+    assert.ok(repo.getHydratedEntryById(b1.id));
+    repo.undoSnapshot(org2.snapshotId!);
+    const restoredL1 = repo.getHydratedEntryById(l1Id)!;
+    assert.ok(restoredL1);
+    assert.deepEqual(restoredL1.entry.rawData.book, [b1.id]);
+    assert.equal(restoredL1.entry.forwardLinks.book?.[0]?.id, b1.id);
+
+    // Repro 2: Org A creates new book B_new; user creates L2 -> B_new; deleteEntry(L2);
+    // Org B with replaceExistingCreated deletes B_new into replacedEntries;
+    // undo deleteEntry(L2) FIRST, then undo Org B => L2 must regain its link to B_new!
+    const post2 = repo.createTimelinePost({
+      rawInput: '新书测试 2',
+      occurredDate: '2026-11-28',
+      status: 'pending',
+    });
+    const orgA = repo.applyTimelineOrganization(post2, {
+      narrative: '新增书 B_new',
+      drafts: [
+        {
+          librarySlug: 'books',
+          reason: '新建书',
+          data: { book_title: 'Repro 2 测试书', author: '作者', status: '在读', total_pages: 200 },
+        },
+      ],
+    });
+    const bNewId = orgA.createdEntryIds[0];
+    const l2Id = repo.createEntry(
+      'reading_logs',
+      { book: [bNewId], read_date: '2026-11-28', end_page: 30, note: 'Repro 2 书摘' },
+      { skipTimelineSync: true }
+    );
+    const snapDelL2 = repo.deleteEntry(l2Id)!;
+
+    const orgB = repo.applyTimelineOrganization(post2, {
+      narrative: '重新整理替换 B_new',
+      replaceExistingCreated: true,
+      drafts: [
+        {
+          librarySlug: 'daily_bills',
+          reason: '替换成账单',
+          data: { title: '替换账单 2', amount: 20, category: '餐饮美食', spent_at: '2026-11-28' },
+        },
+      ],
+    });
+    assert.equal(repo.getHydratedEntryById(bNewId), null);
+
+    // Reverse-order undo: restore L2 while B_new is still deleted, then restore B_new via orgB undo
+    repo.undoSnapshot(snapDelL2);
+    assert.deepEqual(repo.getHydratedEntryById(l2Id)?.entry.rawData.book, []);
+    repo.undoSnapshot(orgB.snapshotId!);
+    assert.ok(repo.getHydratedEntryById(bNewId));
+    const restoredL2 = repo.getHydratedEntryById(l2Id)!;
+    assert.deepEqual(restoredL2.entry.rawData.book, [bNewId]);
+    assert.equal(restoredL2.entry.forwardLinks.book?.[0]?.id, bNewId);
+  });
+
+  it('rejects reserved "timeline" slug and prevents clobbering or dropping v_timeline', () => {
+    const { repo, driver } = createSeededRepo();
+    const initialTimelineRows = repo.executeReadOnlyQuery('SELECT _id, occurred_date FROM v_timeline');
+    assert.ok(initialTimelineRows.length >= 5);
+
+    assert.throws(
+      () =>
+        repo.upsertLibrary({
+          slug: 'timeline',
+          name: '冲突测试库',
+          description: '',
+          icon: '⚠️',
+          color: 'slate',
+          fields: [{ key: 'title', label: '标题', type: 'text', required: true }],
+          views: {
+            card: {
+              titleFieldKey: 'title',
+              footerMetricKeys: [],
+              sortDir: 'desc',
+              highlightRules: [],
+            },
+          },
+        }),
+      /系统保留名称/
+    );
+    assert.equal(repo.getLibraryBySlug('timeline'), null);
+
+    // Direct compiler/drop guards must also protect v_timeline
+    assert.throws(
+      () =>
+        compileLibrarySqlView(driver, 'lib_fake', 'timeline', [
+          { key: 'title', label: '标题', type: 'text', required: true },
+        ]),
+      /系统保留名称/
+    );
+    dropLibrarySqlView(driver, 'timeline');
+
+    const afterGuardRows = repo.executeReadOnlyQuery('SELECT _id, occurred_date FROM v_timeline');
+    assert.equal(afterGuardRows.length, initialTimelineRows.length);
   });
 });

@@ -20,7 +20,7 @@ import type {
 } from '../models';
 import { rebuildLibraryRelationsTable } from '../relations-sync';
 import type { SyncSqlDriver } from '../types';
-import { compileLibrarySqlView } from '../view-compiler';
+import { compileLibrarySqlView, isReservedLibrarySlug } from '../view-compiler';
 
 export interface LibrariesCacheSnapshot {
   list: LibraryRecord[];
@@ -58,9 +58,9 @@ export class LibrariesStore {
       icon: string;
       color: AccentTone;
       parent_slug: string | null;
-      show_on_home: number;
-      is_enabled?: number;
-      auto_sync_timeline?: number;
+      show_on_home: number | null;
+      is_enabled?: number | null;
+      auto_sync_timeline?: number | null;
       fields_json: string;
       views_json: string;
       updated_at: number;
@@ -159,9 +159,9 @@ export class LibrariesStore {
         icon: r.icon,
         color: r.color,
         parentLibrarySlug: r.parent_slug || null,
-        showOnHome: r.show_on_home !== 0,
-        isEnabled: r.is_enabled === undefined ? true : r.is_enabled !== 0,
-        autoSyncTimeline: r.auto_sync_timeline === undefined ? true : r.auto_sync_timeline !== 0,
+        showOnHome: r.show_on_home == null ? !r.parent_slug : r.show_on_home !== 0,
+        isEnabled: r.is_enabled == null ? true : r.is_enabled !== 0,
+        autoSyncTimeline: r.auto_sync_timeline == null ? true : r.auto_sync_timeline !== 0,
         fields,
         viewList,
         views: mergedViews,
@@ -689,13 +689,17 @@ export class LibrariesStore {
       id: string;
       sort_order: number;
       parent_slug: string | null;
-      show_on_home: number;
-      is_enabled: number;
-      auto_sync_timeline: number;
+      show_on_home: number | null;
+      is_enabled: number | null;
+      auto_sync_timeline: number | null;
     }>(
       'SELECT id, sort_order, parent_slug, show_on_home, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?',
       [bp.slug]
     );
+
+    if (!existing && isReservedLibrarySlug(bp.slug)) {
+      throw new Error(`标识「${bp.slug}」为系统保留名称，不能用作记录本标识`);
+    }
 
     const id = existing ? existing.id : createId('lib');
     let order = options?.sortOrder ?? existing?.sort_order;
@@ -852,10 +856,10 @@ export class LibrariesStore {
   insertRawLibrary(l: Record<string, unknown>): void {
     const parentSlug = l.parent_slug ? String(l.parent_slug) : null;
     const showOnHome =
-      l.show_on_home === undefined ? (parentSlug ? 0 : 1) : Number(l.show_on_home);
-    const isEnabled = l.is_enabled === undefined ? 1 : Number(l.is_enabled);
+      l.show_on_home == null ? (parentSlug ? 0 : 1) : Number(l.show_on_home);
+    const isEnabled = l.is_enabled == null ? 1 : Number(l.is_enabled);
     const autoSyncTimeline =
-      l.auto_sync_timeline === undefined ? 1 : Number(l.auto_sync_timeline);
+      l.auto_sync_timeline == null ? 1 : Number(l.auto_sync_timeline);
     this.driver.runSync(
       `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, views_json, sort_order, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

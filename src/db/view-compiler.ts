@@ -1,6 +1,12 @@
 import type { FieldDef } from '@/schema/field-defs';
 import type { SyncSqlDriver } from './types';
 
+export const RESERVED_LIBRARY_SLUGS = new Set(['timeline']);
+
+export function isReservedLibrarySlug(slug: string): boolean {
+  return RESERVED_LIBRARY_SLUGS.has(slug);
+}
+
 function assertSafeIdentifier(ident: string): string {
   if (!/^[a-z][a-z0-9_]*$/.test(ident)) {
     throw new Error(`非法 SQL 标识符: ${ident}`);
@@ -19,6 +25,9 @@ export function compileLibrarySqlView(
   fields: FieldDef[]
 ): void {
   const safeSlug = assertSafeIdentifier(slug);
+  if (isReservedLibrarySlug(safeSlug)) {
+    throw new Error(`标识「${safeSlug}」为系统保留名称，不能覆盖系统视图 v_${safeSlug}`);
+  }
   const viewName = `v_${safeSlug}`;
   const escapedLibId = libraryId.replace(/'/g, "''");
 
@@ -63,6 +72,7 @@ export function compileLibrarySqlView(
 }
 
 export function dropLibrarySqlView(driver: SyncSqlDriver, slug: string): void {
+  if (isReservedLibrarySlug(slug)) return;
   if (/^[a-z][a-z0-9_]*$/.test(slug)) {
     driver.execSync(`DROP VIEW IF EXISTS v_${slug};`);
   }
