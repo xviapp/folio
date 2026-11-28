@@ -107,7 +107,16 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: '记录',
+          title: '日常',
+          tabBarIcon: ({ color, focused }) => (
+            <TabIconPill name="feather" color={String(color)} focused={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="topics"
+        options={{
+          title: '专题',
           tabBarIcon: ({ color, focused }) => (
             <TabIconPill name="grid" color={String(color)} focused={focused} />
           ),
