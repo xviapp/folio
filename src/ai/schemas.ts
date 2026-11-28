@@ -41,6 +41,33 @@ export type DraftEntryItem = z.infer<typeof DraftEntryItemSchema>;
 export type OmniCaptureResult = z.infer<typeof OmniCaptureResultSchema>;
 
 /**
+ * 日常时间线单次自动归类（Timeline Auto-Organizer Agent）输出协议
+ */
+export const TimelineOrganizeResultSchema = z.object({
+  narrative: z
+    .string()
+    .describe('展示在日常时间线动态上的正文内容：碎片/拍照记录整理为自然流畅的中文叙述，个人日记/感悟忠实保留原话语气'),
+  occurredDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe('仅当用户明确或相对提及事件业务日期（如昨天/上周五/具体日期）时输出 YYYY-MM-DD，否则省略'),
+  drafts: z
+    .array(DraftEntryItemSchema)
+    .default([])
+    .describe('0 到多条归入已启用专题的草稿，支持通过 "@prev:0" 实现同批原子父子关联'),
+  referencedEntryIds: z
+    .array(z.string())
+    .default([])
+    .describe('本次动态引用到的已有专题记录 ID（如阅读书架中已存在的某本书）'),
+  assistantNote: z
+    .string()
+    .describe('简短友好的中文归类确认反馈，如「已归类到 🧾 消费记录 · 📝 阅读记录」'),
+});
+
+export type TimelineOrganizeResult = z.infer<typeof TimelineOrganizeResultSchema>;
+
+/**
  * AI 数据分析师（Analyst Agent）输出协议
  */
 export const AnalystAnswerSchema = z.object({
@@ -61,6 +88,10 @@ export function getArchitectJsonSchema() {
 
 export function getOmniCaptureJsonSchema() {
   return z.toJSONSchema(OmniCaptureResultSchema);
+}
+
+export function getTimelineOrganizeJsonSchema() {
+  return z.toJSONSchema(TimelineOrganizeResultSchema);
 }
 
 export function getAnalystJsonSchema() {

@@ -4,7 +4,7 @@ import type { LibraryRecord } from '@/db/models';
 
 export const INTENT_LABELS: Record<AssistantIntent, string> = {
   capture: '记一笔',
-  architect: '定制记录本',
+  architect: '定制分类',
   analyst: '问数据',
 };
 
@@ -21,21 +21,28 @@ export interface QuickExample {
 }
 
 const HOME_QUICK_EXAMPLES: QuickExample[] = [
-  { tag: '记一笔', mode: 'capture', text: '《长安的荔枝》今晚读了 40 分钟到第 185 页，节奏太紧凑了' },
-  { tag: '问数据', mode: 'analyst', text: '算一下每件数码装备加上后续配件账单，总共花了多少钱？' },
-  { tag: '建记录本', mode: 'architect', text: '帮我建一套「宠物档案」和附属「疫苗医疗记录」，自动统计总花费' },
+  { tag: '记一笔', mode: 'capture', text: '昨晚读《三体》40 分钟到第 185 页，顺便买了杯拿铁 28 元' },
+  { tag: '写日记', mode: 'capture', text: '傍晚散步吹着微风很放松，把这周的思路理顺了不少' },
+  { tag: '问数据', mode: 'analyst', text: '最近一个月消费记录里各分类分别花了多少钱？' },
 ];
 
 const STATS_OVERVIEW_EXAMPLES: QuickExample[] = [
-  { tag: '跨表汇总', mode: 'analyst', text: '算一下每件数码装备加上关联配件账单的总花费，并画柱状图' },
-  { tag: '分类占比', mode: 'analyst', text: '按消费分类统计日常账单支出占比，并生成饼图' },
-  { tag: '进度统计', mode: 'analyst', text: '统计阅读书架中每本书的累计阅读时长和记录条数' },
+  { tag: '消费占比', mode: 'analyst', text: '按消费分类统计消费记录的支出占比，并生成饼图' },
+  { tag: '物品投入', mode: 'analyst', text: '算一下物品与购物里每件物品加上后续配件的总花费，并画柱状图' },
+  { tag: '阅读统计', mode: 'analyst', text: '统计阅读书架中每本书的累计阅读时长和阅读记录条数' },
+];
+
+const SETTINGS_ARCHITECT_EXAMPLES: QuickExample[] = [
+  { tag: '新建专题', mode: 'architect', text: '帮我新建「宠物档案」和附属「疫苗医疗记录」，自动统计总花费' },
+  { tag: '新增字段', mode: 'architect', text: '给「消费记录」新增「是否报销」开关字段，未报销时高亮提醒' },
+  { tag: '调整视图', mode: 'architect', text: '给「物品与购物」开启画廊视图，方便按照片浏览所有物品' },
 ];
 
 export function getDefaultModeForScene(
   scene: AssistantScene,
   entryContext?: CaptureEntryContext
 ): AssistantMode {
+  if (scene === 'settings') return 'architect';
   if (scene === 'stats') return 'analyst';
   if (scene === 'entry' && entryContext?.activeTab && entryContext.activeTab !== 'detail') {
     return 'capture';
@@ -47,19 +54,20 @@ export function getModeOptionsForScene(
   scene: AssistantScene,
   entryContext?: CaptureEntryContext
 ): ModeOption[] {
+  if (scene === 'settings') {
+    return [{ mode: 'architect', label: '定制分类', icon: 'sliders' }];
+  }
   if (scene === 'stats') {
     return [
       { mode: 'analyst', label: '问数据', icon: 'bar-chart-2' },
       { mode: 'capture', label: '记一笔', icon: 'edit-3' },
-      { mode: 'architect', label: '改结构', icon: 'sliders' },
     ];
   }
   if (scene === 'library') {
     return [
       { mode: 'auto', label: '自动', icon: 'zap' },
       { mode: 'capture', label: '记一条', icon: 'edit-3' },
-      { mode: 'analyst', label: '问本库', icon: 'bar-chart-2' },
-      { mode: 'architect', label: '调结构', icon: 'sliders' },
+      { mode: 'analyst', label: '问专题', icon: 'bar-chart-2' },
     ];
   }
   if (scene === 'entry') {
@@ -79,7 +87,6 @@ export function getModeOptionsForScene(
     { mode: 'auto', label: '自动', icon: 'zap' },
     { mode: 'capture', label: '记一笔', icon: 'edit-3' },
     { mode: 'analyst', label: '问数据', icon: 'bar-chart-2' },
-    { mode: 'architect', label: '建记录本', icon: 'sliders' },
   ];
 }
 
@@ -88,6 +95,13 @@ export function getSceneHeaderConfig(
   targetLib?: LibraryRecord,
   entryContext?: CaptureEntryContext
 ): { icon: FeatherIconName; title: string; roleBadge: string } {
+  if (scene === 'settings') {
+    return {
+      icon: 'sliders',
+      title: targetLib ? `定制分类 · ${targetLib.name}` : 'AI 结构定制助手',
+      roleBadge: '定制分类',
+    };
+  }
   if (scene === 'stats') {
     return {
       icon: 'bar-chart-2',
@@ -106,13 +120,13 @@ export function getSceneHeaderConfig(
     return {
       icon: 'layers',
       title: `${targetLib.icon} ${targetLib.name}`,
-      roleBadge: '本库助理',
+      roleBadge: '专题助理',
     };
   }
   return {
     icon: 'message-circle',
     title: '随手说',
-    roleBadge: '全能管家',
+    roleBadge: '智能助手',
   };
 }
 
@@ -133,13 +147,13 @@ export function getSceneInputPlaceholder(params: {
     if (targetLib) {
       return `向「${targetLib.name}」提问统计，或描述想画的图表（柱状图/折线图/占比/数字卡）...`;
     }
-    return '问任何跨表统计、趋势对比，或直接说出你想定制的图表...';
+    return '问任何消费统计、日常趋势对比，或直接说出你想看的图表...';
   }
-  if (mode === 'architect') {
+  if (mode === 'architect' || scene === 'settings') {
     if (targetLib) {
-      return `说明想给「${targetLib.name}」新增的字段、自动公式、预警高亮或附属子表...`;
+      return `说明想给「${targetLib.name}」调整的字段、自动计算、提醒高亮或视图样式...`;
     }
-    return '描述你想新建的记录本、字段结构、跨表关联或自动汇总公式...';
+    return '描述你想新建或定制的专题分类、记录字段、关联方式或配套统计图表...';
   }
   if (scene === 'entry' && entryContext) {
     if (entryContext.activeChildName) {
@@ -156,9 +170,9 @@ export function getSceneInputPlaceholder(params: {
   if (scene === 'library' && targetLib) {
     return mode === 'capture'
       ? `说一句话或拍张照，自动整理并存入「${targetLib.name}」...`
-      : `在「${targetLib.name}」里记一条、调整字段样式，或统计本库数据...`;
+      : `在「${targetLib.name}」里记一条，或直接统计分析本专题数据...`;
   }
-  return '记一笔、建记录本、查开销、画图表或拍张小票，直接说就行...';
+  return '记一笔消费、写段日记、查开销趋势或拍张小票，直接说就行...';
 }
 
 export function getPrimarySendLabel(mode: AssistantMode): string {
@@ -177,6 +191,24 @@ export function buildContextualExamples(params: {
   reverseRelLibs: LibraryRecord[];
 }): QuickExample[] {
   const { scene, mode, targetLib, entryContext, childLibs, reverseRelLibs } = params;
+
+  if (scene === 'settings') {
+    if (targetLib) {
+      return [
+        {
+          tag: '新增字段',
+          mode: 'architect',
+          text: `给「${targetLib.name}」新增实用字段、自动汇总或提醒高亮规则`,
+        },
+        {
+          tag: '调整视图',
+          mode: 'architect',
+          text: `优化「${targetLib.name}」的展示视图与卡片摘要信息`,
+        },
+      ];
+    }
+    return SETTINGS_ARCHITECT_EXAMPLES;
+  }
 
   if (scene === 'stats') {
     if (targetLib) {
@@ -260,16 +292,9 @@ export function buildContextualExamples(params: {
     }
     if (mode === 'auto' || mode === 'analyst') {
       items.push({
-        tag: '问本库',
+        tag: '问专题',
         mode: 'analyst',
         text: `帮我统计分析「${targetLib.name}」的数据分布并画一张图表`,
-      });
-    }
-    if (mode === 'auto' || mode === 'architect') {
-      items.push({
-        tag: '调结构',
-        mode: 'architect',
-        text: `给「${targetLib.name}」新增实用字段、自动汇总或提醒高亮规则`,
       });
     }
     return items;

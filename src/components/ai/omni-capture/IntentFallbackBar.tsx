@@ -7,17 +7,24 @@ import { INTENT_LABELS } from './scene-config';
 export interface IntentFallbackBarProps {
   currentIntent: AssistantIntent;
   disabled: boolean;
+  allowArchitect?: boolean;
   onRetryAs: (intent: AssistantIntent) => void;
 }
 
 export function IntentFallbackBar({
   currentIntent,
   disabled,
+  allowArchitect = false,
   onRetryAs,
 }: IntentFallbackBarProps) {
-  const others = (['capture', 'analyst', 'architect'] as AssistantIntent[]).filter(
-    (i) => i !== currentIntent
-  );
+  const candidates: AssistantIntent[] = allowArchitect
+    ? ['capture', 'analyst', 'architect']
+    : ['capture', 'analyst'];
+  const others = candidates.filter((i) => i !== currentIntent);
+
+  if (others.length === 0) {
+    return null;
+  }
 
   return (
     <View style={styles.fallbackBar}>
