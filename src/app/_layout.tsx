@@ -53,6 +53,7 @@ function AppShell() {
         <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
         <Stack.Screen name="library/[slug]" />
         <Stack.Screen name="entry/[id]" />
+        <Stack.Screen name="settings/categories" />
       </Stack>
       <OmniCaptureModal />
     </>
@@ -66,7 +67,7 @@ export default function RootLayout() {
         <title>拾录 · Folio</title>
         <meta
           name="description"
-          content="离线可用的个人自定义记录本，支持自由定制字段、多视图浏览、自动统计与随手语音拍照记录"
+          content="离线可用的个人日常记录应用，支持随手写/说/拍自动分辨归类、阅读与消费等专题回看及统计洞察"
         />
       </Head>
       <StatusBar style="dark" />

@@ -1,66 +1,309 @@
 import Feather from '@expo/vector-icons/Feather';
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SchemaEditorModal } from '@/components/dynamic-renderer/SchemaEditorModal';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { DynamicEntryFormModal } from '@/components/dynamic-renderer/DynamicEntryFormModal';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
-import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
+import { TimelineComposerBar } from '@/components/timeline/TimelineComposerBar';
+import { TimelineDeleteModal } from '@/components/timeline/TimelineDeleteModal';
+import { TimelineEditModal } from '@/components/timeline/TimelineEditModal';
+import { TimelineOrganizeToast } from '@/components/timeline/TimelineOrganizeToast';
+import { TimelinePendingBanner } from '@/components/timeline/TimelinePendingBanner';
+import { TimelinePostActionSheet } from '@/components/timeline/TimelinePostActionSheet';
+import { TimelinePostCard } from '@/components/timeline/TimelinePostCard';
+import {
+  groupTimelinePostsByDate,
+  hasDistinctRawInput,
+} from '@/components/timeline/timeline-utils';
+import { ImagePreviewModal } from '@/components/ui/ImagePreviewModal';
 import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useOmniModalActions, useRepository } from '@/context/omni-context';
-import type { LibraryRecord } from '@/db/models';
-import { formatShortRelativeTime } from '@/engine/date';
+import { useRepository, useTimelineOrganizer } from '@/context/omni-context';
+import type { LibraryRecord, TimelinePostRecord, TimelinePostStatus } from '@/db/models';
+import { formatLocalDate } from '@/engine/date';
 import { useSafeNavigation } from '@/utils/navigation';
 
-export default function HomeVaultScreen() {
+export default function DailyTimelineScreen() {
   const nav = useSafeNavigation();
   const { repo, libraries, revision, hasApiKey, persistWarning, dismissPersistWarning } =
     useRepository();
-  const { openOmniCapture } = useOmniModalActions();
+  const {
+    organizingPostIds,
+    batchOrganizing,
+    batchProgress,
+    lastOrganizeNotice,
+    dismissOrganizeNotice,
+    organizePostInBackground,
+    organizeAllPendingInBackground,
+  } = useTimelineOrganizer();
 
-  const [globalSearch, setGlobalSearch] = useState('');
-  const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [managingLibrary, setManagingLibrary] = useState<LibraryRecord | null>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
-  const visibleLibraries = useMemo(() => libraries.filter((l) => l.showOnHome), [libraries]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLibrarySlug, setSelectedLibrarySlug] = useState<string | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<TimelinePostStatus | null>(null);
+  const [expandedRawPostIds, setExpandedRawPostIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
 
-  const childLibsByParent = useMemo(() => {
-    const map = new Map<string, LibraryRecord[]>();
-    for (const l of libraries) {
-      if (l.parentLibrarySlug) {
-        const list = map.get(l.parentLibrarySlug) ?? [];
-        list.push(l);
-        map.set(l.parentLibrarySlug, list);
-      }
+  const [actionSheetPostId, setActionSheetPostId] = useState<string | null>(null);
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ uri: string; caption?: string } | null>(
+    null
+  );
+  const [manualEntryLibrary, setManualEntryLibrary] = useState<LibraryRecord | null>(null);
+  const [manualModalVisible, setManualModalVisible] = useState(false);
+
+  const enabledTopLibraries = useMemo(
+    () => libraries.filter((l) => l.isEnabled && l.showOnHome),
+    [libraries]
+  );
+
+  const effectiveLibrarySlug = useMemo(() => {
+    if (!selectedLibrarySlug) return null;
+    return enabledTopLibraries.some((l) => l.slug === selectedLibrarySlug)
+      ? selectedLibrarySlug
+      : null;
+  }, [selectedLibrarySlug, enabledTopLibraries]);
+
+  const summaryStats = useMemo(() => {
+    if (!repo || revision < 0) {
+      return { today: 0, total: 0, pending: 0, failed: 0 };
     }
-    return map;
-  }, [libraries]);
+    const allPosts = repo.listTimelinePosts({ limit: 1000 });
+    const todayStr = formatLocalDate();
+    let today = 0;
+    let failed = 0;
+    for (const p of allPosts) {
+      if (p.occurredDate === todayStr) today += 1;
+      if (p.status === 'failed') failed += 1;
+    }
+    const pending = repo.countPendingTimelinePosts();
+    return { today, total: allPosts.length, pending, failed };
+  }, [repo, revision]);
 
-  const totalEntryCount = libraries.reduce((sum, l) => sum + l.entryCount, 0);
-
-  const searchHits = useMemo(() => {
-    if (!repo || revision < 0 || !globalSearch.trim()) return [];
-    return repo.searchEntrySummaries(globalSearch, 30);
-  }, [repo, revision, globalSearch]);
-
-  const recentHits = useMemo(() => {
+  const posts = useMemo(() => {
     if (!repo || revision < 0) return [];
-    return repo.listRecentEntrySummaries(6);
-  }, [repo, revision]);
+    return repo.listTimelinePosts({
+      searchQuery: searchQuery.trim() || undefined,
+      librarySlug: effectiveLibrarySlug ?? undefined,
+      status: selectedStatus ?? undefined,
+      limit: 200,
+    });
+  }, [repo, revision, searchQuery, effectiveLibrarySlug, selectedStatus]);
 
-  const latestByLib = useMemo(() => {
-    if (!repo || revision < 0) return new Map<string, { title: string; updatedAt: number }>();
-    return repo.listLatestEntryByLibrary();
-  }, [repo, revision]);
+  const dayGroups = useMemo(() => groupTimelinePostsByDate(posts), [posts]);
+
+  const activeFilterCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (effectiveLibrarySlug ? 1 : 0) +
+    (selectedStatus ? 1 : 0);
+
+  const actionSheetPost = useMemo(() => {
+    if (!repo || !actionSheetPostId || revision < 0) return null;
+    return repo.getTimelinePostById(actionSheetPostId);
+  }, [repo, actionSheetPostId, revision]);
+
+  const editingPost = useMemo(() => {
+    if (!repo || !editingPostId || revision < 0) return null;
+    return repo.getTimelinePostById(editingPostId);
+  }, [repo, editingPostId, revision]);
+
+  const deletingPost = useMemo(() => {
+    if (!repo || !deletingPostId || revision < 0) return null;
+    return repo.getTimelinePostById(deletingPostId);
+  }, [repo, deletingPostId, revision]);
+
+  const headerSubtitle =
+    summaryStats.pending > 0
+      ? `今日 ${summaryStats.today} 条 · 还有 ${summaryStats.pending} 条待整理`
+      : `今日 ${summaryStats.today} 条 · 共 ${summaryStats.total} 条日常记录`;
+
+  const handleToggleSearch = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setSearchOpen((prev) => {
+      if (prev) {
+        setSearchQuery('');
+      }
+      return !prev;
+    });
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    setSearchQuery('');
+    setSelectedLibrarySlug(null);
+    setSelectedStatus(null);
+  }, []);
+
+  const handleToggleRawInput = useCallback((postId: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpandedRawPostIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) {
+        next.delete(postId);
+      } else {
+        next.add(postId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSubmitQuickPost = useCallback(
+    ({ text, images }: { text: string; images: string[] }) => {
+      if (!repo) return;
+      const trimmed = text.trim();
+      if (!trimmed && images.length === 0) return;
+
+      const postId = repo.createTimelinePost({
+        rawInput: trimmed,
+        narrative: trimmed || '图片记录',
+        images,
+        status: 'pending',
+        source: 'timeline',
+      });
+
+      if (selectedLibrarySlug || searchQuery.trim()) {
+        setSelectedLibrarySlug(null);
+        setSearchQuery('');
+        setSearchOpen(false);
+      }
+      if (hasApiKey && selectedStatus === 'pending') {
+        setSelectedStatus(null);
+      }
+
+      if (hasApiKey) {
+        void organizePostInBackground(postId);
+      }
+
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    },
+    [
+      repo,
+      hasApiKey,
+      organizePostInBackground,
+      selectedLibrarySlug,
+      searchQuery,
+      selectedStatus,
+    ]
+  );
+
+  const handleOrganizeNow = useCallback(
+    (postId: string) => {
+      void organizePostInBackground(postId);
+    },
+    [organizePostInBackground]
+  );
+
+  const handleReorganize = useCallback(
+    (postId: string) => {
+      void organizePostInBackground(postId, { replaceExistingCreated: true });
+    },
+    [organizePostInBackground]
+  );
+
+  const handleOrganizeAllPending = useCallback(() => {
+    void organizeAllPendingInBackground();
+  }, [organizeAllPendingInBackground]);
+
+  const handleUndoOrganizeNotice = useCallback(
+    (snapshotId: string) => {
+      if (!repo) return;
+      try {
+        repo.undoSnapshot(snapshotId);
+      } catch {
+        // 快照可能已撤销或已失效，安全收起提示条
+      }
+      dismissOrganizeNotice();
+    },
+    [repo, dismissOrganizeNotice]
+  );
+
+  const handleSaveEdit = useCallback(
+    (postId: string, patch: { narrative: string; occurredDate: string }) => {
+      if (!repo) return;
+      const existing = repo.getTimelinePostById(postId);
+      const shouldSyncRaw =
+        existing &&
+        (existing.status === 'pending' || existing.status === 'failed') &&
+        !hasDistinctRawInput(existing);
+      repo.updateTimelinePost(
+        postId,
+        shouldSyncRaw
+          ? {
+              narrative: patch.narrative,
+              rawInput: patch.narrative,
+              occurredDate: patch.occurredDate,
+            }
+          : patch
+      );
+    },
+    [repo]
+  );
+
+  const handleUnlinkEntry = useCallback(
+    (postId: string, entryId: string) => {
+      if (!repo) return;
+      repo.unlinkEntryFromTimelinePost(postId, entryId);
+    },
+    [repo]
+  );
+
+  const handleConfirmDelete = useCallback(
+    (postId: string, deleteCreatedEntries: boolean) => {
+      if (!repo) return;
+      repo.deleteTimelinePost(postId, { deleteCreatedEntries });
+      setDeletingPostId(null);
+    },
+    [repo]
+  );
+
+  const handleOpenSettings = useCallback(() => {
+    nav.navigate('/(tabs)/settings');
+  }, [nav]);
+
+  const handleOpenEntry = useCallback(
+    (entryId: string) => {
+      nav.push(`/entry/${entryId}`);
+    },
+    [nav]
+  );
+
+  const handleOpenActionMenu = useCallback((post: TimelinePostRecord) => {
+    setActionSheetPostId(post.id);
+  }, []);
+
+  const handleSelectManualLibrary = useCallback((lib: LibraryRecord) => {
+    setManualEntryLibrary(lib);
+    setManualModalVisible(true);
+  }, []);
+
+  const handlePreviewImage = useCallback((uri: string, caption?: string) => {
+    setPreviewImage({ uri, caption });
+  }, []);
 
   return (
-    <View style={styles.safeArea}>
+    <KeyboardAvoidingView
+      style={styles.safeArea}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <TabPageHeader
-        title="拾录"
-        subtitle={`${visibleLibraries.length} 个主记录本 · 共 ${totalEntryCount} 条记录`}
+        title="日常"
+        subtitle={headerSubtitle}
         right={
           <>
             {!hasApiKey ? (
               <Pressable
-                onPress={() => nav.navigate('/(tabs)/settings')}
+                onPress={handleOpenSettings}
                 style={({ pressed }) => [
                   styles.keyStatusPill,
                   pressed && { opacity: 0.75, transform: [{ scale: 0.96 }] },
@@ -70,22 +313,144 @@ export default function HomeVaultScreen() {
                 <Text style={styles.keyStatusText}>连接助手</Text>
               </Pressable>
             ) : null}
+
             <Pressable
-              id="btn-new-library"
-              onPress={() => setCreateModalOpen(true)}
+              id="btn-toggle-timeline-search"
+              onPress={handleToggleSearch}
+              accessibilityLabel={searchOpen ? '收起搜索' : '搜索日常记录'}
               style={({ pressed }) => [
-                styles.newLibBtn,
-                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
+                styles.iconActionBtn,
+                (searchOpen || Boolean(searchQuery.trim())) && styles.iconActionBtnActive,
+                pressed && { opacity: 0.75, transform: [{ scale: 0.95 }] },
               ]}
             >
-              <Feather name="plus" size={16} color={Palette.inkInverse} />
-              <Text style={styles.newLibBtnText}>新建</Text>
+              <Feather
+                name={searchOpen ? 'x' : 'search'}
+                size={17}
+                color={
+                  searchOpen || Boolean(searchQuery.trim())
+                    ? Palette.brand
+                    : Palette.inkSecondary
+                }
+              />
             </Pressable>
           </>
         }
       />
 
+      {/* 可折叠搜索栏与轻量专题筛选条 */}
+      <View style={styles.controlsOuter}>
+        {searchOpen || Boolean(searchQuery.trim()) ? (
+          <View style={styles.searchBar}>
+            <Feather name="search" size={15} color={Palette.inkMuted} />
+            <TextInput
+              id="input-timeline-search"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="搜索日常记录、日记与关联事项..."
+              placeholderTextColor={Palette.inkMuted}
+              autoFocus={searchOpen && !searchQuery}
+              style={styles.searchInput}
+            />
+            {searchQuery ? (
+              <Pressable hitSlop={8} onPress={() => setSearchQuery('')}>
+                <Feather name="x-circle" size={15} color={Palette.inkMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.filterStrip}
+        >
+          <Pressable
+            onPress={() => {
+              setSelectedLibrarySlug(null);
+              setSelectedStatus(null);
+            }}
+            style={({ pressed }) => [
+              styles.filterChip,
+              !effectiveLibrarySlug && !selectedStatus && styles.filterChipActive,
+              pressed && { opacity: 0.78 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterChipText,
+                !effectiveLibrarySlug && !selectedStatus && styles.filterChipTextActive,
+              ]}
+            >
+              全部
+            </Text>
+          </Pressable>
+
+          {summaryStats.pending > 0 || selectedStatus === 'pending' ? (
+            <Pressable
+              onPress={() => {
+                setSelectedLibrarySlug(null);
+                setSelectedStatus((prev) => (prev === 'pending' ? null : 'pending'));
+              }}
+              style={({ pressed }) => [
+                styles.filterChip,
+                styles.pendingFilterChip,
+                selectedStatus === 'pending' && styles.pendingFilterChipActive,
+                pressed && { opacity: 0.78 },
+              ]}
+            >
+              <View
+                style={[
+                  styles.pendingFilterDot,
+                  selectedStatus === 'pending' && { backgroundColor: Palette.inkInverse },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.pendingFilterText,
+                  selectedStatus === 'pending' && { color: Palette.inkInverse },
+                ]}
+              >
+                待整理 ({summaryStats.pending})
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {enabledTopLibraries.map((lib) => {
+            const active = effectiveLibrarySlug === lib.slug && !selectedStatus;
+            const tone = ToneMap[lib.color] ?? ToneMap.teal;
+            return (
+              <Pressable
+                key={lib.id}
+                onPress={() => {
+                  setSelectedStatus(null);
+                  setSelectedLibrarySlug((prev) => (prev === lib.slug ? null : lib.slug));
+                }}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  active && { backgroundColor: tone.solid, borderColor: tone.solid },
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
+                <Text style={styles.filterEmoji}>{lib.icon}</Text>
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && { color: Palette.inkInverse },
+                  ]}
+                >
+                  {lib.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* 按天分组的日常时间线主列表 */}
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
@@ -100,204 +465,142 @@ export default function HomeVaultScreen() {
           </View>
         ) : null}
 
-        {/* 全局搜索 */}
-        <View style={styles.searchBar}>
-          <Feather name="search" size={16} color={Palette.inkMuted} />
-          <TextInput
-            id="input-global-search"
-            value={globalSearch}
-            onChangeText={setGlobalSearch}
-            placeholder="搜索全部记录与附属笔记..."
-            placeholderTextColor={Palette.inkMuted}
-            style={styles.searchInput}
-          />
-          {globalSearch ? (
-            <Pressable hitSlop={8} onPress={() => setGlobalSearch('')}>
-              <Feather name="x-circle" size={16} color={Palette.inkMuted} />
-            </Pressable>
-          ) : null}
-        </View>
+        <TimelinePendingBanner
+          pendingCount={summaryStats.pending}
+          failedCount={summaryStats.failed}
+          hasApiKey={hasApiKey}
+          batchOrganizing={batchOrganizing}
+          batchProgress={batchProgress}
+          onOrganizeAll={handleOrganizeAllPending}
+          onOpenSettings={handleOpenSettings}
+        />
 
-        {globalSearch.trim() ? (
-          <View style={styles.searchResultSection}>
-            <Text style={styles.sectionHeading}>搜索结果 ({searchHits.length})</Text>
-            {searchHits.length === 0 ? (
-              <Text style={styles.mutedTip}>没有找到包含 “{globalSearch}” 的记录</Text>
-            ) : (
-              searchHits.map((hit, idx) => (
-                <Pressable
-                  key={hit.id}
-                  onPress={() => nav.push(`/entry/${hit.id}`)}
-                  style={({ pressed }) => [
-                    styles.searchHitRow,
-                    idx === searchHits.length - 1 && { borderBottomWidth: 0 },
-                    pressed && { opacity: 0.68 },
-                  ]}
-                >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={styles.searchHitTitle} numberOfLines={1}>
-                      {hit.title}
-                    </Text>
-                    <Text style={styles.searchHitMeta}>
-                      {hit.libraryIcon} {hit.libraryName} · {formatShortRelativeTime(hit.updatedAt)}
-                    </Text>
-                  </View>
-                  <Feather name="chevron-right" size={15} color={Palette.inkMuted} />
-                </Pressable>
-              ))
-            )}
-          </View>
-        ) : recentHits.length > 0 ? (
-          <View style={styles.recentSection}>
-            <Text style={styles.recentLabel}>最近更新</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.recentStrip}
-            >
-              {recentHits.map((hit) => (
-                <Pressable
-                  key={hit.id}
-                  onPress={() => nav.push(`/entry/${hit.id}`)}
-                  style={({ pressed }) => [
-                    styles.recentPill,
-                    pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
-                  ]}
-                >
-                  <Text style={styles.recentEmoji}>{hit.libraryIcon}</Text>
-                  <Text style={styles.recentTitle} numberOfLines={1}>
-                    {hit.title}
-                  </Text>
-                  <Text style={styles.recentTime}>{formatShortRelativeTime(hit.updatedAt)}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {/* 我的记录本 */}
-        <View style={styles.sectionRow}>
-          <Text style={styles.sectionHeading}>记录本</Text>
-        </View>
-
-        <View style={styles.libGrid}>
-          {visibleLibraries.map((lib) => {
-            const tone = ToneMap[lib.color] ?? ToneMap.teal;
-            const childLibs = childLibsByParent.get(lib.slug) ?? [];
-            const latest = latestByLib.get(lib.id);
-
-            return (
+        {dayGroups.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <View style={styles.emptyIconCircle}>
+              <Feather
+                name={activeFilterCount > 0 ? 'search' : 'feather'}
+                size={22}
+                color={Palette.brand}
+              />
+            </View>
+            <Text style={styles.emptyTitle}>
+              {activeFilterCount > 0 ? '没有找到匹配的日常记录' : '今天还没有写下任何记录'}
+            </Text>
+            <Text style={styles.emptyDesc}>
+              {activeFilterCount > 0
+                ? '试试切换其他专题筛选，或清空搜索关键词查看全部日常'
+                : '在下方输入框随手写一句消费、读书进度、好物或心情，离线也能随时记录'}
+            </Text>
+            {activeFilterCount > 0 ? (
               <Pressable
-                key={lib.id}
-                onPress={() => nav.push(`/library/${lib.slug}`)}
-                onLongPress={() => setManagingLibrary(lib)}
-                style={({ pressed }) => [styles.libCard, pressed && styles.libCardPressed]}
+                onPress={handleClearFilters}
+                style={({ pressed }) => [
+                  styles.emptyResetBtn,
+                  pressed && { opacity: 0.82, transform: [{ scale: 0.97 }] },
+                ]}
               >
-                <View style={styles.libCardTop}>
-                  <View style={[styles.libIconWrap, { backgroundColor: tone.soft }]}>
-                    <Text style={styles.libEmoji}>{lib.icon}</Text>
-                  </View>
-                  <View style={styles.libCardTopRight}>
-                    <View style={styles.countPill}>
-                      <Text style={styles.countText}>{lib.entryCount} 条</Text>
-                    </View>
-                    <Pressable
-                      hitSlop={8}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        setManagingLibrary(lib);
-                      }}
-                      style={({ pressed }) => [styles.moreIconBtn, pressed && { opacity: 0.6 }]}
-                      accessibilityLabel={`管理${lib.name}`}
-                    >
-                      <Feather name="more-horizontal" size={15} color={Palette.inkMuted} />
-                    </Pressable>
-                  </View>
-                </View>
-
-                <Text style={styles.libName} numberOfLines={1}>
-                  {lib.name}
-                </Text>
-                {latest ? (
-                  <View style={styles.latestPreviewWrap}>
-                    <Text style={styles.latestPreviewTitle} numberOfLines={1}>
-                      {latest.title}
-                    </Text>
-                    <Text style={styles.latestPreviewTime}>
-                      {formatShortRelativeTime(latest.updatedAt)}更新
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={styles.libDesc} numberOfLines={2}>
-                    {lib.description || '还没有记录，点进去记第一条'}
-                  </Text>
-                )}
-
-                {childLibs.length > 0 ? (
-                  <View style={styles.subLibsRow}>
-                    {childLibs.map((child) => (
-                      <Pressable
-                        key={child.id}
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          nav.push(`/library/${child.slug}`);
-                        }}
-                        style={({ pressed }) => [
-                          styles.subLibChip,
-                          { backgroundColor: tone.soft },
-                          pressed && { opacity: 0.72 },
-                        ]}
-                      >
-                        <Text
-                          style={[styles.subLibChipText, { color: tone.ink }]}
-                          numberOfLines={1}
-                        >
-                          ↳ {child.icon} {child.name} · {child.entryCount}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
+                <Text style={styles.emptyResetText}>查看全部日常</Text>
               </Pressable>
-            );
-          })}
-
-          {visibleLibraries.length === 0 || visibleLibraries.length % 2 === 1 ? (
-            <Pressable
-              onPress={() => setCreateModalOpen(true)}
-              style={({ pressed }) => [styles.addLibCard, pressed && styles.libCardPressed]}
-            >
-              <View style={styles.addLibIconCircle}>
-                <Feather name="plus" size={20} color={Palette.brand} />
+            ) : null}
+          </View>
+        ) : (
+          dayGroups.map((group) => (
+            <View key={group.date} style={styles.dayGroup}>
+              <View style={styles.dayHeaderRow}>
+                <View style={styles.dayHeadingLeft}>
+                  <View style={styles.dayDot} />
+                  <Text style={styles.dayHeadingText}>{group.heading}</Text>
+                </View>
+                <Text style={styles.dayCountText}>{group.posts.length} 条</Text>
               </View>
-              <Text style={styles.addLibTitle}>新建记录本</Text>
-              <Text style={styles.addLibHint}>自定义字段与样式</Text>
-            </Pressable>
-          ) : null}
-        </View>
+
+              <View style={styles.dayPostsList}>
+                {group.posts.map((post) => (
+                  <TimelinePostCard
+                    key={post.id}
+                    post={post}
+                    isOrganizing={organizingPostIds.has(post.id)}
+                    hasApiKey={hasApiKey}
+                    rawInputExpanded={expandedRawPostIds.has(post.id)}
+                    onToggleRawInput={handleToggleRawInput}
+                    onOrganizeNow={handleOrganizeNow}
+                    onOpenSettings={handleOpenSettings}
+                    onOpenActionMenu={handleOpenActionMenu}
+                    onOpenEntry={handleOpenEntry}
+                    onPreviewImage={handlePreviewImage}
+                  />
+                ))}
+              </View>
+            </View>
+          ))
+        )}
       </ScrollView>
 
-      <FloatingAssistantButton
-        id="btn-open-omni-bar"
-        accessibilityLabel="随手说与智能助手"
-        onPress={() => openOmniCapture(undefined, 'text', undefined, 'home')}
-        onLongPress={() => openOmniCapture(undefined, 'voice', undefined, 'home')}
+      {/* 自动整理结果浮条（带撤销与关闭） */}
+      <TimelineOrganizeToast
+        notice={lastOrganizeNotice}
+        onUndo={handleUndoOrganizeNotice}
+        onDismiss={dismissOrganizeNotice}
       />
 
-      <SchemaEditorModal
-        visible={createModalOpen || Boolean(managingLibrary)}
-        existingLibrary={managingLibrary}
-        onClose={() => {
-          setCreateModalOpen(false);
-          setManagingLibrary(null);
-        }}
-        onSaved={(newSlug) => {
-          if (!managingLibrary) {
-            nav.push(`/library/${newSlug}`);
-          }
-        }}
+      {/* 常驻底部随手记录输入栏 */}
+      <TimelineComposerBar
+        enabledTopLibraries={enabledTopLibraries}
+        hasApiKey={hasApiKey}
+        onSubmitPost={handleSubmitQuickPost}
+        onSelectManualLibrary={handleSelectManualLibrary}
+        onPreviewImage={handlePreviewImage}
       />
-    </View>
+
+      {/* 动态操作菜单 */}
+      <TimelinePostActionSheet
+        post={actionSheetPost}
+        isOrganizing={actionSheetPost ? organizingPostIds.has(actionSheetPost.id) : false}
+        hasApiKey={hasApiKey}
+        rawInputExpanded={actionSheetPost ? expandedRawPostIds.has(actionSheetPost.id) : false}
+        onClose={() => setActionSheetPostId(null)}
+        onEdit={(p) => setEditingPostId(p.id)}
+        onToggleRawInput={handleToggleRawInput}
+        onReorganize={handleReorganize}
+        onDelete={(p) => setDeletingPostId(p.id)}
+      />
+
+      {/* 编辑文字与日期弹窗 */}
+      <TimelineEditModal
+        post={editingPost}
+        onClose={() => setEditingPostId(null)}
+        onSave={handleSaveEdit}
+        onUnlinkEntry={handleUnlinkEntry}
+      />
+
+      {/* 安全删除确认弹窗 */}
+      <TimelineDeleteModal
+        post={deletingPost}
+        onCancel={() => setDeletingPostId(null)}
+        onConfirm={handleConfirmDelete}
+      />
+
+      {/* 图片全屏预览 */}
+      <ImagePreviewModal
+        uri={previewImage?.uri ?? null}
+        caption={previewImage?.caption}
+        onClose={() => setPreviewImage(null)}
+      />
+
+      {/* 手动分类录入表单（保存后自动同步回日常时间线） */}
+      {manualEntryLibrary ? (
+        <DynamicEntryFormModal
+          visible={manualModalVisible}
+          library={manualEntryLibrary}
+          onClose={() => setManualModalVisible(false)}
+          onSaved={() => {
+            setManualModalVisible(false);
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+          }}
+        />
+      ) : null}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -305,34 +608,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.bgCanvas,
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 4,
-    paddingBottom: 96,
-    gap: 16,
-  },
-  warnBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.dangerSoft,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  warnText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.danger,
-    lineHeight: 17,
   },
   keyStatusPill: {
     flexDirection: 'row',
@@ -357,29 +632,36 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Palette.inkSecondary,
   },
-  newLibBtn: {
-    flexDirection: 'row',
+  iconActionBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.bgSurface,
+    borderWidth: 1,
+    borderColor: Palette.borderHairline,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    height: 36,
-    backgroundColor: Palette.brand,
-    paddingHorizontal: 14,
-    borderRadius: 999,
   },
-  newLibBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkInverse,
+  iconActionBtnActive: {
+    backgroundColor: Palette.brandSoft,
+    borderColor: '#CBE6E0',
+  },
+  controlsOuter: {
+    width: '100%',
+    maxWidth: 880,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 8,
+    gap: 10,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
     backgroundColor: Palette.bgSurface,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 13,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     borderWidth: 1,
     borderColor: Palette.borderHairline,
   },
@@ -389,220 +671,161 @@ const styles = StyleSheet.create({
     color: Palette.inkPrimary,
     paddingVertical: 0,
   },
-  searchResultSection: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  searchHitRow: {
+  filterStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  searchHitTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  searchHitMeta: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-    fontWeight: '500',
-  },
-  recentSection: {
-    gap: 8,
-  },
-  recentLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-    marginLeft: 2,
-  },
-  recentStrip: {
-    flexDirection: 'row',
-    gap: 8,
+    gap: 7,
     paddingRight: 8,
   },
-  recentPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    maxWidth: 210,
-  },
-  recentEmoji: {
-    fontSize: 14,
-  },
-  recentTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-    flexShrink: 1,
-  },
-  recentTime: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  libCardTopRight: {
+  filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: Palette.bgSurface,
+    borderWidth: 1,
+    borderColor: Palette.borderHairline,
   },
-  moreIconBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+  filterChipActive: {
+    backgroundColor: Palette.brand,
+    borderColor: Palette.brand,
   },
-  latestPreviewWrap: {
-    gap: 2,
-    minHeight: 34,
-    justifyContent: 'center',
-  },
-  latestPreviewTitle: {
+  filterEmoji: {
     fontSize: 12,
-    fontWeight: '600',
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: Palette.inkSecondary,
   },
-  latestPreviewTime: {
-    fontSize: 11,
-    color: Palette.inkMuted,
+  filterChipTextActive: {
+    color: Palette.inkInverse,
   },
-  mutedTip: {
-    fontSize: 13,
-    color: Palette.inkMuted,
+  pendingFilterChip: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
   },
-  sectionRow: {
+  pendingFilterChipActive: {
+    backgroundColor: Palette.warning,
+    borderColor: Palette.warning,
+  },
+  pendingFilterDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Palette.warning,
+  },
+  pendingFilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.warning,
+  },
+  scroll: {
+    flex: 1,
+  },
+  container: {
+    width: '100%',
+    maxWidth: 880,
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 24,
+    gap: 18,
+  },
+  warnBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.dangerSoft,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  warnText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.danger,
+    lineHeight: 17,
+  },
+  dayGroup: {
+    gap: 10,
+  },
+  dayHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    paddingHorizontal: 2,
   },
-  sectionHeading: {
+  dayHeadingLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  dayDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: Palette.brand,
+  },
+  dayHeadingText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Palette.inkPrimary,
+    letterSpacing: -0.2,
+  },
+  dayCountText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.inkMuted,
+  },
+  dayPostsList: {
+    gap: 10,
+  },
+  emptyCard: {
+    backgroundColor: Palette.bgSurface,
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingVertical: 32,
+    borderWidth: 1,
+    borderColor: Palette.borderHairline,
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+  },
+  emptyIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Palette.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: Palette.inkPrimary,
   },
-  libGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 12,
+  emptyDesc: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: Palette.inkMuted,
+    textAlign: 'center',
+    maxWidth: 320,
   },
-  libCard: {
-    width: '48.3%',
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 20,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 9,
-    shadowColor: '#181A19',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
-  },
-  libCardPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.985 }],
-  },
-  libCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  libIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  libEmoji: {
-    fontSize: 21,
-  },
-  countPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+  emptyResetBtn: {
+    marginTop: 8,
+    backgroundColor: Palette.brand,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
     borderRadius: 999,
-    backgroundColor: Palette.bgSubtle,
   },
-  countText: {
-    fontSize: 11,
+  emptyResetText: {
+    fontSize: 13,
     fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  libName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-    marginTop: 2,
-  },
-  libDesc: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-    lineHeight: 18,
-    minHeight: 36,
-  },
-  subLibsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 2,
-  },
-  subLibChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    maxWidth: '100%',
-  },
-  subLibChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  addLibCard: {
-    width: '48.3%',
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 20,
-    padding: 15,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: Palette.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 142,
-  },
-  addLibIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Palette.brandSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  addLibTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  addLibHint: {
-    fontSize: 11,
-    color: Palette.inkMuted,
+    color: Palette.inkInverse,
   },
 });
