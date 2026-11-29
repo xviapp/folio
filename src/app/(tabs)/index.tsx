@@ -1,7 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   LayoutAnimation,
   Platform,
   Pressable,
@@ -13,7 +12,10 @@ import {
 } from 'react-native';
 import { DynamicEntryFormModal } from '@/components/dynamic-renderer/DynamicEntryFormModal';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
-import { TimelineComposerBar } from '@/components/timeline/TimelineComposerBar';
+import {
+  type TimelineComposerInitialAction,
+  TimelineComposerModal,
+} from '@/components/timeline/TimelineComposerModal';
 import { TimelineDeleteModal } from '@/components/timeline/TimelineDeleteModal';
 import { TimelineEditModal } from '@/components/timeline/TimelineEditModal';
 import { TimelineOrganizeToast } from '@/components/timeline/TimelineOrganizeToast';
@@ -25,9 +27,9 @@ import {
   hasDistinctRawInput,
 } from '@/components/timeline/timeline-utils';
 import { ImagePreviewModal } from '@/components/ui/ImagePreviewModal';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import { Palette } from '@/constants/design-tokens';
 import { useRepository, useTimelineOrganizer } from '@/context/omni-context';
-import type { LibraryRecord, TimelinePostRecord, TimelinePostStatus } from '@/db/models';
+import type { LibraryRecord, TimelinePostRecord } from '@/db/models';
 import { useSafeNavigation } from '@/utils/navigation';
 
 export default function DailyTimelineScreen() {
@@ -45,15 +47,19 @@ export default function DailyTimelineScreen() {
   } = useTimelineOrganizer();
 
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const manualModalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedLibrarySlug, setSelectedLibrarySlug] = useState<string | null>(null);
-  const [selectedStatus, setSelectedStatus] = useState<TimelinePostStatus | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<'pending' | 'failed' | null>(null);
   const [expandedRawPostIds, setExpandedRawPostIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
 
+  const [composerVisible, setComposerVisible] = useState(false);
+  const [composerInitialAction, setComposerInitialAction] =
+    useState<TimelineComposerInitialAction>('text');
+  const [hasComposerDraft, setHasComposerDraft] = useState(false);
   const [actionSheetPostId, setActionSheetPostId] = useState<string | null>(null);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
@@ -63,17 +69,18 @@ export default function DailyTimelineScreen() {
   const [manualEntryLibrary, setManualEntryLibrary] = useState<LibraryRecord | null>(null);
   const [manualModalVisible, setManualModalVisible] = useState(false);
 
+  useEffect(() => {
+    return () => {
+      if (manualModalTimerRef.current) {
+        clearTimeout(manualModalTimerRef.current);
+      }
+    };
+  }, []);
+
   const enabledTopLibraries = useMemo(
     () => libraries.filter((l) => l.isEnabled && l.showOnHome),
     [libraries]
   );
-
-  const effectiveLibrarySlug = useMemo(() => {
-    if (!selectedLibrarySlug) return null;
-    return enabledTopLibraries.some((l) => l.slug === selectedLibrarySlug)
-      ? selectedLibrarySlug
-      : null;
-  }, [selectedLibrarySlug, enabledTopLibraries]);
 
   const summaryStats = useMemo(() => {
     if (!repo || revision < 0) {
@@ -82,6 +89,12 @@ export default function DailyTimelineScreen() {
     return repo.getTimelineSummaryStats();
   }, [repo, revision]);
 
+  const effectiveStatus = useMemo<'pending' | 'failed' | null>(() => {
+    if (selectedStatus === 'pending' && summaryStats.pendingCount > 0) return 'pending';
+    if (selectedStatus === 'failed' && summaryStats.failedCount > 0) return 'failed';
+    return null;
+  }, [selectedStatus, summaryStats.pendingCount, summaryStats.failedCount]);
+
   const showPendingBanner =
     summaryStats.pendingCount > 0 || summaryStats.failedCount > 0 || batchOrganizing;
 
@@ -89,18 +102,14 @@ export default function DailyTimelineScreen() {
     if (!repo || revision < 0) return [];
     return repo.listTimelinePosts({
       searchQuery: searchQuery.trim() || undefined,
-      librarySlug: effectiveLibrarySlug ?? undefined,
-      status: selectedStatus ?? undefined,
+      status: effectiveStatus ?? undefined,
       limit: 200,
     });
-  }, [repo, revision, searchQuery, effectiveLibrarySlug, selectedStatus]);
+  }, [repo, revision, searchQuery, effectiveStatus]);
 
   const dayGroups = useMemo(() => groupTimelinePostsByDate(posts), [posts]);
 
-  const activeFilterCount =
-    (searchQuery.trim() ? 1 : 0) +
-    (effectiveLibrarySlug ? 1 : 0) +
-    (selectedStatus ? 1 : 0);
+  const activeFilterCount = (searchQuery.trim() ? 1 : 0) + (effectiveStatus ? 1 : 0);
 
   const actionSheetPost = useMemo(() => {
     if (!repo || !actionSheetPostId || revision < 0) return null;
@@ -131,7 +140,6 @@ export default function DailyTimelineScreen() {
 
   const handleClearFilters = useCallback(() => {
     setSearchQuery('');
-    setSelectedLibrarySlug(null);
     setSelectedStatus(null);
   }, []);
 
@@ -162,15 +170,13 @@ export default function DailyTimelineScreen() {
         source: 'timeline',
       });
 
-      if (selectedLibrarySlug || searchQuery.trim()) {
-        setSelectedLibrarySlug(null);
+      if (searchQuery.trim()) {
         setSearchQuery('');
         setSearchOpen(false);
       }
       if (
+        !effectiveStatus ||
         selectedStatus === 'failed' ||
-        selectedStatus === 'organized' ||
-        selectedStatus === 'processing' ||
         (hasApiKey && selectedStatus === 'pending')
       ) {
         setSelectedStatus(null);
@@ -182,37 +188,34 @@ export default function DailyTimelineScreen() {
 
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     },
-    [
-      repo,
-      hasApiKey,
-      organizePostInBackground,
-      selectedLibrarySlug,
-      searchQuery,
-      selectedStatus,
-    ]
+    [repo, hasApiKey, organizePostInBackground, searchQuery, effectiveStatus, selectedStatus]
   );
 
   const handleOrganizeNow = useCallback(
     (postId: string) => {
+      if (!effectiveStatus) setSelectedStatus(null);
       void organizePostInBackground(postId);
     },
-    [organizePostInBackground]
+    [effectiveStatus, organizePostInBackground]
   );
 
   const handleReorganize = useCallback(
     (postId: string) => {
+      if (!effectiveStatus) setSelectedStatus(null);
       void organizePostInBackground(postId, { replaceExistingCreated: true });
     },
-    [organizePostInBackground]
+    [effectiveStatus, organizePostInBackground]
   );
 
   const handleOrganizeAllPending = useCallback(() => {
+    if (!effectiveStatus) setSelectedStatus(null);
     void organizeAllPendingInBackground();
-  }, [organizeAllPendingInBackground]);
+  }, [effectiveStatus, organizeAllPendingInBackground]);
 
   const handleUndoOrganizeNotice = useCallback(
     (snapshotId: string) => {
       if (!repo) return;
+      if (!effectiveStatus) setSelectedStatus(null);
       try {
         repo.undoSnapshot(snapshotId);
       } catch {
@@ -220,7 +223,7 @@ export default function DailyTimelineScreen() {
       }
       dismissOrganizeNotice();
     },
-    [repo, dismissOrganizeNotice]
+    [repo, effectiveStatus, dismissOrganizeNotice]
   );
 
   const handleSaveEdit = useCallback(
@@ -289,20 +292,36 @@ export default function DailyTimelineScreen() {
     setActionSheetPostId(post.id);
   }, []);
 
-  const handleToggleBannerFilter = useCallback((targetStatus: 'pending' | 'failed') => {
-    setSelectedLibrarySlug(null);
-    setSelectedStatus((prev) => (prev === targetStatus ? null : targetStatus));
+  const handleToggleBannerFilter = useCallback(
+    (targetStatus: 'pending' | 'failed') => {
+      setSelectedStatus(effectiveStatus === targetStatus ? null : targetStatus);
+    },
+    [effectiveStatus]
+  );
+
+  const handleOpenComposer = useCallback(
+    (initialAction: TimelineComposerInitialAction = 'text') => {
+      if (lastOrganizeNotice) {
+        dismissOrganizeNotice();
+      }
+      setComposerInitialAction(initialAction);
+      setComposerVisible(true);
+    },
+    [lastOrganizeNotice, dismissOrganizeNotice]
+  );
+
+  const handleCloseComposer = useCallback(() => {
+    setComposerVisible(false);
   }, []);
 
-  const handleComposerInteract = useCallback(() => {
-    if (lastOrganizeNotice) {
-      dismissOrganizeNotice();
-    }
-  }, [lastOrganizeNotice, dismissOrganizeNotice]);
-
   const handleSelectManualLibrary = useCallback((lib: LibraryRecord) => {
+    if (manualModalTimerRef.current) {
+      clearTimeout(manualModalTimerRef.current);
+    }
     setManualEntryLibrary(lib);
-    setManualModalVisible(true);
+    manualModalTimerRef.current = setTimeout(() => {
+      setManualModalVisible(true);
+    }, 220);
   }, []);
 
   const handlePreviewImage = useCallback((uri: string, caption?: string) => {
@@ -310,10 +329,7 @@ export default function DailyTimelineScreen() {
   }, []);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.safeArea}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={styles.safeArea}>
       <TabPageHeader
         title="日常"
         subtitle={headerSubtitle}
@@ -356,9 +372,9 @@ export default function DailyTimelineScreen() {
         }
       />
 
-      {/* 可折叠搜索栏与轻量专题筛选条 */}
-      <View style={styles.controlsOuter}>
-        {searchOpen || Boolean(searchQuery.trim()) ? (
+      {/* 可折叠搜索栏 */}
+      {searchOpen || Boolean(searchQuery.trim()) ? (
+        <View style={styles.controlsOuter}>
           <View style={styles.searchBar}>
             <Feather name="search" size={15} color={Palette.inkMuted} />
             <TextInput
@@ -376,125 +392,8 @@ export default function DailyTimelineScreen() {
               </Pressable>
             ) : null}
           </View>
-        ) : null}
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.filterStrip}
-        >
-          <Pressable
-            onPress={() => {
-              setSelectedLibrarySlug(null);
-              setSelectedStatus(null);
-            }}
-            style={({ pressed }) => [
-              styles.filterChip,
-              !effectiveLibrarySlug && !selectedStatus && styles.filterChipActive,
-              pressed && { opacity: 0.78 },
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                !effectiveLibrarySlug && !selectedStatus && styles.filterChipTextActive,
-              ]}
-            >
-              全部
-            </Text>
-          </Pressable>
-
-          {summaryStats.pendingCount > 0 || selectedStatus === 'pending' ? (
-            <Pressable
-              onPress={() => {
-                setSelectedLibrarySlug(null);
-                setSelectedStatus((prev) => (prev === 'pending' ? null : 'pending'));
-              }}
-              style={({ pressed }) => [
-                styles.filterChip,
-                styles.pendingFilterChip,
-                selectedStatus === 'pending' && styles.pendingFilterChipActive,
-                pressed && { opacity: 0.78 },
-              ]}
-            >
-              <View
-                style={[
-                  styles.pendingFilterDot,
-                  selectedStatus === 'pending' && { backgroundColor: Palette.inkInverse },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.pendingFilterText,
-                  selectedStatus === 'pending' && { color: Palette.inkInverse },
-                ]}
-              >
-                待整理 ({summaryStats.pendingCount})
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {summaryStats.failedCount > 0 || selectedStatus === 'failed' ? (
-            <Pressable
-              onPress={() => {
-                setSelectedLibrarySlug(null);
-                setSelectedStatus((prev) => (prev === 'failed' ? null : 'failed'));
-              }}
-              style={({ pressed }) => [
-                styles.filterChip,
-                styles.failedFilterChip,
-                selectedStatus === 'failed' && styles.failedFilterChipActive,
-                pressed && { opacity: 0.78 },
-              ]}
-            >
-              <View
-                style={[
-                  styles.failedFilterDot,
-                  selectedStatus === 'failed' && { backgroundColor: Palette.inkInverse },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.failedFilterText,
-                  selectedStatus === 'failed' && { color: Palette.inkInverse },
-                ]}
-              >
-                整理失败 ({summaryStats.failedCount})
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {enabledTopLibraries.map((lib) => {
-            const active = effectiveLibrarySlug === lib.slug && !selectedStatus;
-            const tone = ToneMap[lib.color] ?? ToneMap.teal;
-            return (
-              <Pressable
-                key={lib.id}
-                onPress={() => {
-                  setSelectedStatus(null);
-                  setSelectedLibrarySlug((prev) => (prev === lib.slug ? null : lib.slug));
-                }}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  active && { backgroundColor: tone.solid, borderColor: tone.solid },
-                  pressed && { opacity: 0.78 },
-                ]}
-              >
-                <Text style={styles.filterEmoji}>{lib.icon}</Text>
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    active && { color: Palette.inkInverse },
-                  ]}
-                >
-                  {lib.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+        </View>
+      ) : null}
 
       {/* 按天分组的日常时间线主列表 */}
       <ScrollView
@@ -519,9 +418,7 @@ export default function DailyTimelineScreen() {
           hasApiKey={hasApiKey}
           batchOrganizing={batchOrganizing}
           batchProgress={batchProgress}
-          activeFilterStatus={
-            selectedStatus === 'pending' || selectedStatus === 'failed' ? selectedStatus : null
-          }
+          activeFilterStatus={effectiveStatus}
           onToggleFilter={handleToggleBannerFilter}
           onOrganizeAll={handleOrganizeAllPending}
           onOpenSettings={handleOpenSettings}
@@ -541,8 +438,8 @@ export default function DailyTimelineScreen() {
             </Text>
             <Text style={styles.emptyDesc}>
               {activeFilterCount > 0
-                ? '试试切换其他专题筛选，或清空搜索关键词查看全部日常'
-                : '在下方输入框随手写一句消费、读书进度、好物或心情，离线也能随时记录'}
+                ? '试试更换搜索关键词，或重置筛选查看全部日常'
+                : '点右下角「记一笔」随手写一句消费、读书进度、好物或心情，离线也能随时记录'}
             </Text>
             {activeFilterCount > 0 ? (
               <Pressable
@@ -554,7 +451,17 @@ export default function DailyTimelineScreen() {
               >
                 <Text style={styles.emptyResetText}>查看全部日常</Text>
               </Pressable>
-            ) : null}
+            ) : (
+              <Pressable
+                onPress={() => handleOpenComposer('text')}
+                style={({ pressed }) => [
+                  styles.emptyResetBtn,
+                  pressed && { opacity: 0.82, transform: [{ scale: 0.97 }] },
+                ]}
+              >
+                <Text style={styles.emptyResetText}>记一条日常</Text>
+              </Pressable>
+            )}
           </View>
         ) : (
           dayGroups.map((group) => (
@@ -590,21 +497,72 @@ export default function DailyTimelineScreen() {
         )}
       </ScrollView>
 
-      {/* 自动整理结果浮条（带撤销与关闭） */}
-      <TimelineOrganizeToast
-        notice={lastOrganizeNotice}
-        onUndo={handleUndoOrganizeNotice}
-        onDismiss={dismissOrganizeNotice}
-      />
+      {/* 自动整理结果浮条（浮于悬浮按钮上方，带撤销与关闭） */}
+      <View pointerEvents="box-none" style={styles.toastFloatWrap}>
+        <TimelineOrganizeToast
+          notice={lastOrganizeNotice}
+          onUndo={handleUndoOrganizeNotice}
+          onDismiss={dismissOrganizeNotice}
+        />
+      </View>
 
-      {/* 常驻底部随手记录输入栏 */}
-      <TimelineComposerBar
+      {/* 右下角胶囊悬浮入口（记一笔 + 快捷语音） */}
+      <View pointerEvents="box-none" style={styles.fabDockOuter}>
+        <View pointerEvents="box-none" style={styles.fabDockInner}>
+          <View style={styles.fabPillShadow}>
+            <View style={styles.fabPill}>
+              <Pressable
+                id="btn-open-timeline-composer"
+                onPress={() => handleOpenComposer('text')}
+                accessibilityRole="button"
+                accessibilityLabel={hasComposerDraft ? '继续编辑日常草稿' : '记一条日常'}
+                style={({ pressed }) => [
+                  styles.fabPrimaryAction,
+                  Platform.OS === 'web' && styles.fabPrimaryActionSolo,
+                  pressed && styles.fabActionPressed,
+                ]}
+              >
+                <View style={styles.fabIconWrap}>
+                  <Feather name="edit-3" size={15} color={Palette.inkInverse} />
+                  {hasComposerDraft ? <View style={styles.fabDraftDot} /> : null}
+                </View>
+                <Text style={styles.fabPrimaryText}>
+                  {hasComposerDraft ? '继续写' : '记一笔'}
+                </Text>
+              </Pressable>
+
+              {Platform.OS !== 'web' ? (
+                <>
+                  <View style={styles.fabDivider} />
+                  <Pressable
+                    id="btn-open-timeline-voice"
+                    onPress={() => handleOpenComposer('voice')}
+                    accessibilityRole="button"
+                    accessibilityLabel="语音记一条日常"
+                    style={({ pressed }) => [
+                      styles.fabVoiceAction,
+                      pressed && styles.fabActionPressed,
+                    ]}
+                  >
+                    <Feather name="mic" size={16} color="rgba(255, 255, 255, 0.88)" />
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* 弹出式随手记录面板 */}
+      <TimelineComposerModal
+        visible={composerVisible}
+        initialAction={composerInitialAction}
         enabledTopLibraries={enabledTopLibraries}
         hasApiKey={hasApiKey}
+        onClose={handleCloseComposer}
         onSubmitPost={handleSubmitQuickPost}
         onSelectManualLibrary={handleSelectManualLibrary}
-        onPreviewImage={handlePreviewImage}
-        onComposerInteract={handleComposerInteract}
+        onHasDraftChange={setHasComposerDraft}
       />
 
       {/* 动态操作菜单 */}
@@ -652,7 +610,7 @@ export default function DailyTimelineScreen() {
           }}
         />
       ) : null}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -704,7 +662,6 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 18,
     paddingBottom: 8,
-    gap: 10,
   },
   searchBar: {
     flexDirection: 'row',
@@ -723,76 +680,6 @@ const styles = StyleSheet.create({
     color: Palette.inkPrimary,
     paddingVertical: 0,
   },
-  filterStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingRight: 8,
-  },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  filterChipActive: {
-    backgroundColor: Palette.brand,
-    borderColor: Palette.brand,
-  },
-  filterEmoji: {
-    fontSize: 12,
-  },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  filterChipTextActive: {
-    color: Palette.inkInverse,
-  },
-  pendingFilterChip: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
-  pendingFilterChipActive: {
-    backgroundColor: Palette.warning,
-    borderColor: Palette.warning,
-  },
-  pendingFilterDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Palette.warning,
-  },
-  pendingFilterText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.warning,
-  },
-  failedFilterChip: {
-    backgroundColor: '#FFF5F6',
-    borderColor: '#FECDD3',
-  },
-  failedFilterChipActive: {
-    backgroundColor: Palette.danger,
-    borderColor: Palette.danger,
-  },
-  failedFilterDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Palette.danger,
-  },
-  failedFilterText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.danger,
-  },
   scroll: {
     flex: 1,
   },
@@ -802,8 +689,91 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 18,
     paddingTop: 4,
-    paddingBottom: 24,
+    paddingBottom: 88,
     gap: 18,
+  },
+  toastFloatWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 74,
+  },
+  fabDockOuter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 18,
+    alignItems: 'center',
+  },
+  fabDockInner: {
+    width: '100%',
+    maxWidth: 880,
+    paddingHorizontal: 18,
+    alignItems: 'flex-end',
+  },
+  fabPillShadow: {
+    borderRadius: 23,
+    backgroundColor: Palette.inkPrimary,
+    shadowColor: '#181A19',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  fabPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: Palette.inkPrimary,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+  },
+  fabPrimaryAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: '100%',
+    paddingLeft: 17,
+    paddingRight: 14,
+  },
+  fabPrimaryActionSolo: {
+    paddingRight: 18,
+  },
+  fabActionPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  fabIconWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fabDraftDot: {
+    position: 'absolute',
+    top: -3,
+    right: -4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#F59E0B',
+  },
+  fabPrimaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Palette.inkInverse,
+    letterSpacing: 0.2,
+  },
+  fabDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  fabVoiceAction: {
+    width: 44,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   warnBanner: {
     flexDirection: 'row',
