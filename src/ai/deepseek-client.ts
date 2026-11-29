@@ -1,7 +1,5 @@
 import { getAiPreferences, getDeepSeekApiKey, type ReasoningEffort } from './settings-store';
 
-export { parseAndValidateAiJson } from './schemas';
-
 export type ChatContentBlock =
   | { type: 'text'; text: string }
   | {

@@ -13,7 +13,7 @@ import {
   type OrganizeTimelinePostOutcome,
 } from '@/engine/timeline-organizer';
 
-export type OmniLaunchAction = 'text' | 'voice' | 'camera';
+export type OmniLaunchAction = 'text' | 'voice';
 
 export interface OrganizeNotice {
   id: string;
@@ -54,7 +54,6 @@ export interface OmniModalStateValue {
   omniModalVisible: boolean;
   omniScene: AssistantScene;
   omniTargetSlug?: string;
-  omniEntryContext?: CaptureEntryContext;
   omniInitialAction: OmniLaunchAction;
 }
 
@@ -66,7 +65,6 @@ export interface OmniModalActionsValue {
     scene?: AssistantScene
   ) => void;
   closeOmniCapture: () => void;
-  clearOmniEntryContext: () => void;
 }
 
 const EMPTY_POST_ID_SET: ReadonlySet<string> = new Set();
@@ -109,21 +107,19 @@ const TimelineOrganizerContext = createContext<TimelineOrganizerContextValue>({
 
 const OmniModalStateContext = createContext<OmniModalStateValue>({
   omniModalVisible: false,
-  omniScene: 'home',
+  omniScene: 'stats',
   omniTargetSlug: undefined,
-  omniEntryContext: undefined,
   omniInitialAction: 'text',
 });
 
 const OmniModalActionsContext = createContext<OmniModalActionsValue>({
   openOmniCapture: () => {},
   closeOmniCapture: () => {},
-  clearOmniEntryContext: () => {},
 });
 
 /**
  * 拆分数据层（RepositoryContext）、后台时间线整理态（TimelineOrganizerContext）与全局助手弹窗态（OmniModalState / OmniModalActions）：
- * 打开/关闭随手说弹窗或后台自动整理进度更新不会触发无关底层业务页面整树重渲染。
+ * 打开/关闭 AI 分析与定制弹窗或后台自动整理进度更新不会触发无关底层业务页面整树重渲染。
  */
 export function OmniProvider({ children }: { children: React.ReactNode }) {
   const [repo, setRepo] = useState<OmniRepository | null>(null);
@@ -159,9 +155,8 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
 
   const [modalState, setModalState] = useState<OmniModalStateValue>({
     omniModalVisible: false,
-    omniScene: 'home',
+    omniScene: 'stats',
     omniTargetSlug: undefined,
-    omniEntryContext: undefined,
     omniInitialAction: 'text',
   });
 
@@ -290,7 +285,10 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
         const pending = activeRepo.listTimelinePosts({ status: 'pending' });
         const failed = activeRepo.listTimelinePosts({ status: 'failed' });
         const initialTotal = new Set(
-          [...pending, ...failed].map((p) => p.id).filter((id) => !isTimelinePostOrganizing(id))
+          [...pending, ...failed]
+            .filter((p) => p.source !== 'topic_sync')
+            .map((p) => p.id)
+            .filter((id) => !isTimelinePostOrganizing(id))
         ).size;
         setBatchOrganizing(true);
         setBatchProgress(initialTotal > 0 ? { done: 0, total: initialTotal } : null);
@@ -428,37 +426,22 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
       entryContext?: CaptureEntryContext,
       scene?: AssistantScene
     ) => {
-      const resolvedScene: AssistantScene =
-        scene ?? (entryContext ? 'entry' : targetSlug ? 'library' : 'home');
+      void entryContext;
+      const resolvedScene: AssistantScene = scene ?? 'stats';
       setModalState({
         omniModalVisible: true,
         omniScene: resolvedScene,
         omniTargetSlug: targetSlug,
-        omniEntryContext: entryContext,
         omniInitialAction: initialAction,
       });
     },
     []
   );
 
-  const clearOmniEntryContext = useCallback(() => {
-    setModalState((prev) => ({
-      ...prev,
-      omniEntryContext: undefined,
-      omniScene:
-        prev.omniScene === 'entry'
-          ? prev.omniTargetSlug
-            ? 'library'
-            : 'home'
-          : prev.omniScene,
-    }));
-  }, []);
-
   const closeOmniCapture = useCallback(() => {
     setModalState((prev) => ({
       ...prev,
       omniModalVisible: false,
-      omniEntryContext: undefined,
       omniInitialAction: 'text',
     }));
   }, []);
@@ -513,9 +496,8 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
     () => ({
       openOmniCapture,
       closeOmniCapture,
-      clearOmniEntryContext,
     }),
-    [openOmniCapture, closeOmniCapture, clearOmniEntryContext]
+    [openOmniCapture, closeOmniCapture]
   );
 
   return (

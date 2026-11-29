@@ -9,11 +9,9 @@ import { OmniRepository } from '../src/db/repository';
 import { sanitizeReadOnlySql, type SqlParam, type SyncSqlDriver } from '../src/db/types';
 import {
   collectReferencedExistingEntryIds,
-  findDanglingDraftRelations,
   makeDraftRefToken,
   normalizeCaptureDrafts,
-  removeCaptureDraftById,
-  updateDraftRelationTokens,
+  resolveRelationToken,
 } from '../src/engine/capture-drafts';
 import {
   filterAndSortLibraryEntries,
@@ -133,19 +131,30 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
 
     const [bookA, bookB, readingLog] = managed;
     assert.deepEqual(readingLog.data.book, [makeDraftRefToken(bookA.draftId)]);
-    assert.equal(findDanglingDraftRelations(managed, libMap).length, 0);
+    assert.equal(
+      resolveRelationToken(makeDraftRefToken(bookA.draftId), {
+        priorDrafts: [
+          { draftId: bookA.draftId, librarySlug: bookA.librarySlug },
+          { draftId: bookB.draftId, librarySlug: bookB.librarySlug },
+        ],
+        expectedLibrarySlug: 'books',
+      }).ok,
+      true
+    );
 
-    // 删除书 A 草稿：书 B 顶替下标 0，但阅读记录绝不能错绑到书 B
-    const { nextDrafts, removedLabel } = removeCaptureDraftById(managed, bookA.draftId, libMap);
-    assert.equal(removedLabel, '测试书 A');
+    // 移除书 A 草稿后：书 B 顶替下标 0，但阅读记录绝不能错绑到书 B
+    const nextDrafts = managed.filter((d) => d.draftId !== bookA.draftId);
     assert.equal(nextDrafts.length, 2);
 
-    const issues = findDanglingDraftRelations(nextDrafts, libMap);
-    assert.equal(issues.length, 1);
-    assert.equal(issues[0].draftId, readingLog.draftId);
-    assert.equal(issues[0].fieldKey, 'book');
-    assert.deepEqual(issues[0].missingDraftIds, [bookA.draftId]);
-    assert.deepEqual(issues[0].reasons, ['missing_draft']);
+    const missingRes = resolveRelationToken(makeDraftRefToken(bookA.draftId), {
+      priorDrafts: [{ draftId: bookB.draftId, librarySlug: bookB.librarySlug }],
+      expectedLibrarySlug: 'books',
+    });
+    assert.equal(missingRes.ok, false);
+    if (!missingRes.ok) {
+      assert.equal(missingRes.reason, 'missing_draft');
+      assert.equal(missingRes.missingDraftId, bookA.draftId);
+    }
 
     // 直接落盘应抛出明确异常且原子回滚，不写入书 B 也不错绑阅读记录
     assert.throws(
@@ -155,11 +164,19 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.equal(repo.listHydratedEntries('books').length, booksCountBefore);
     assert.equal(repo.listHydratedEntries('reading_logs').length, logsCountBefore);
 
-    // 用户显式改选为书 B 后可正常提交并精准绑定到书 B
-    const fixedDrafts = updateDraftRelationTokens(nextDrafts, readingLog.draftId, 'book', [
-      makeDraftRefToken(bookB.draftId),
-    ]);
-    assert.equal(findDanglingDraftRelations(fixedDrafts, libMap).length, 0);
+    // 显式改选为书 B 后可正常提交并精准绑定到书 B
+    const fixedDrafts = nextDrafts.map((d) =>
+      d.draftId === readingLog.draftId
+        ? { ...d, data: { ...d.data, book: [makeDraftRefToken(bookB.draftId)] } }
+        : d
+    );
+    assert.equal(
+      resolveRelationToken(makeDraftRefToken(bookB.draftId), {
+        priorDrafts: [{ draftId: bookB.draftId, librarySlug: bookB.librarySlug }],
+        expectedLibrarySlug: 'books',
+      }).ok,
+      true
+    );
 
     const createdIds = repo.commitOmniDrafts(fixedDrafts, '改选书 B 后保存');
     assert.equal(createdIds.length, 2);
@@ -168,13 +185,13 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.equal(savedLog?.entry.forwardLinks.book?.[0]?.title, '测试书 B');
   });
 
-  it('rejects cross-library batch references and malformed @prev:x tokens in both preview and commit', () => {
+  it('rejects cross-library batch references and malformed @prev:x tokens in both resolution and commit', () => {
     const { repo } = createSeededRepo();
     const libMap = new Map(repo.listLibraries().map((l) => [l.slug, l]));
     const billsCountBefore = repo.listHydratedEntries('daily_bills').length;
     const logsCountBefore = repo.listHydratedEntries('reading_logs').length;
 
-    // 1. 阅读记录引用同批账单草稿：预览必须检出 library_mismatch，提交必须回滚
+    // 1. 阅读记录引用同批账单草稿：解析必须检出 library_mismatch，提交必须回滚
     const crossBatch = normalizeCaptureDrafts(
       [
         {
@@ -201,14 +218,19 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       ],
       libMap
     );
-    const crossIssues = findDanglingDraftRelations(crossBatch, libMap);
-    assert.equal(crossIssues.length, 1);
-    assert.deepEqual(crossIssues[0].reasons, ['library_mismatch']);
-    assert.throws(() => repo.commitOmniDrafts(crossBatch), /不匹配的记录本草稿/);
+    const crossRes = resolveRelationToken((crossBatch[1].data.book as string[])[0], {
+      priorDrafts: [{ draftId: crossBatch[0].draftId, librarySlug: crossBatch[0].librarySlug }],
+      expectedLibrarySlug: 'books',
+    });
+    assert.equal(crossRes.ok, false);
+    if (!crossRes.ok) {
+      assert.equal(crossRes.reason, 'library_mismatch');
+    }
+    assert.throws(() => repo.commitOmniDrafts(crossBatch), /不匹配的分类草稿/);
     assert.equal(repo.listHydratedEntries('daily_bills').length, billsCountBefore);
     assert.equal(repo.listHydratedEntries('reading_logs').length, logsCountBefore);
 
-    // 2. 非法格式 @prev:x 与 @draft:：预览必须检出 malformed，提交必须回滚且不落盘脏值
+    // 2. 非法格式 @prev:x 与 @draft:：解析必须检出 malformed，提交必须回滚且不落盘脏值
     const malformedBatch = normalizeCaptureDrafts(
       [
         {
@@ -224,9 +246,14 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       ],
       libMap
     );
-    const malformedIssues = findDanglingDraftRelations(malformedBatch, libMap);
-    assert.equal(malformedIssues.length, 1);
-    assert.deepEqual(malformedIssues[0].reasons, ['malformed']);
+    const malformedRes = resolveRelationToken((malformedBatch[0].data.book as string[])[0], {
+      priorDrafts: [],
+      expectedLibrarySlug: 'books',
+    });
+    assert.equal(malformedRes.ok, false);
+    if (!malformedRes.ok) {
+      assert.equal(malformedRes.reason, 'malformed');
+    }
     assert.throws(() => repo.commitOmniDrafts(malformedBatch), /无效的草稿引用/);
     assert.equal(repo.listHydratedEntries('reading_logs').length, logsCountBefore);
 
@@ -280,7 +307,7 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     );
   });
 
-  it('enforces required multi-select relations in both draft validation and repository writes', () => {
+  it('enforces required multi-select relations in repository writes', () => {
     const { repo } = createSeededRepo();
     repo.upsertLibrary({
       slug: 'book_clubs',
@@ -307,15 +334,6 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
         },
       },
     });
-
-    const libMap = new Map(repo.listLibraries().map((l) => [l.slug, l]));
-    const emptyDraft = normalizeCaptureDrafts(
-      [{ librarySlug: 'book_clubs', reason: '活动', data: { title: '周末沙龙', books_ref: [] } }],
-      libMap
-    );
-    const issues = findDanglingDraftRelations(emptyDraft, libMap);
-    assert.equal(issues.length, 1);
-    assert.deepEqual(issues[0].reasons, ['missing_required']);
 
     assert.throws(
       () => repo.createEntry('book_clubs', { title: '周末沙龙', books_ref: [] }),
@@ -375,14 +393,19 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     );
     assert.deepEqual(spaced[2].data.book, [makeDraftRefToken(spaced[0].draftId)]);
 
-    const { nextDrafts } = removeCaptureDraftById(spaced, spaced[0].draftId, libMap);
-    const issues = findDanglingDraftRelations(nextDrafts, libMap);
-    assert.equal(issues.length, 1);
-    assert.deepEqual(issues[0].reasons, ['missing_draft']);
+    const nextDrafts = spaced.slice(1);
+    const spacedMissingRes = resolveRelationToken((nextDrafts[1].data.book as string[])[0], {
+      priorDrafts: [{ draftId: nextDrafts[0].draftId, librarySlug: nextDrafts[0].librarySlug }],
+      expectedLibrarySlug: 'books',
+    });
+    assert.equal(spacedMissingRes.ok, false);
+    if (!spacedMissingRes.ok) {
+      assert.equal(spacedMissingRes.reason, 'missing_draft');
+    }
     assert.throws(() => repo.commitOmniDrafts(nextDrafts), /已被删除|重新选择/);
     assert.equal(repo.listHydratedEntries('books').length, booksCountBefore);
 
-    // 2. 逗号分隔的多选关联 ID：预览校验与入库提交共用拆分规则
+    // 2. 逗号分隔的多选关联 ID：拆分与入库提交共用规则
     repo.installExtensionTemplate('health_bundle');
     const med1Id = repo.createEntry(
       'med_cabinet',
@@ -420,17 +443,22 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     for (const [id, info] of summaryMap.entries()) {
       existingLibById.set(id, info.librarySlug);
     }
-    assert.equal(
-      findDanglingDraftRelations(commaDrafts, updatedLibMap, { existingEntryLibraryById: existingLibById })
-        .length,
-      0
-    );
+    for (const id of refIds) {
+      assert.equal(
+        resolveRelationToken(id, {
+          priorDrafts: [],
+          expectedLibrarySlug: 'med_cabinet',
+          existingEntryLibraryById: existingLibById,
+        }).ok,
+        true
+      );
+    }
     const [healthLogId] = repo.commitOmniDrafts(commaDrafts);
     const savedHealthLog = repo.getHydratedEntryById(healthLogId);
     assert.equal(savedHealthLog?.entry.forwardLinks.medicines?.length, 2);
   });
 
-  it('rejects multiple targets on single-select relation fields in both preview and repository writes', () => {
+  it('rejects multiple targets on single-select relation fields in repository writes', () => {
     const { repo } = createSeededRepo();
     const libMap = new Map(repo.listLibraries().map((l) => [l.slug, l]));
     const books = repo.listHydratedEntries('books');
@@ -451,9 +479,6 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       ],
       libMap
     );
-    const previewIssues = findDanglingDraftRelations(twoBookDrafts, libMap);
-    assert.equal(previewIssues.length, 1);
-    assert.ok(previewIssues[0].reasons.includes('too_many_targets'));
 
     assert.throws(() => repo.commitOmniDrafts(twoBookDrafts), /仅支持关联 1 条记录/);
     assert.throws(

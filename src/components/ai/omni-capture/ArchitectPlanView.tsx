@@ -1,12 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { AssistantIntent } from '@/ai/agents';
 import type { ArchitectPlan } from '@/ai/schemas';
 import { Palette } from '@/constants/design-tokens';
 import { FIELD_TYPE_META } from '@/constants/schema-meta';
 import type { ArchitectLibraryDiff, LibraryRecord } from '@/db/models';
-import { IntentFallbackBar } from './IntentFallbackBar';
 
 export interface ArchitectPlanViewProps {
   plan: ArchitectPlan;
@@ -14,8 +12,6 @@ export interface ArchitectPlanViewProps {
   hasDestructiveChanges: boolean;
   existingSlugs: Set<string>;
   libMap: Map<string, LibraryRecord>;
-  loading: boolean;
-  onRetryAs: (intent: AssistantIntent) => void;
 }
 
 export function ArchitectPlanView({
@@ -24,8 +20,6 @@ export function ArchitectPlanView({
   hasDestructiveChanges,
   existingSlugs,
   libMap,
-  loading,
-  onRetryAs,
 }: ArchitectPlanViewProps) {
   return (
     <View style={styles.resultSection}>
@@ -153,8 +147,6 @@ export function ArchitectPlanView({
           同时会在统计页添加 {plan.dashboardWidgets.length} 张配套图表
         </Text>
       ) : null}
-
-      <IntentFallbackBar currentIntent="architect" disabled={loading} onRetryAs={onRetryAs} />
     </View>
   );
 }

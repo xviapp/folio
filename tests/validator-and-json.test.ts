@@ -42,14 +42,14 @@ describe('buildEntryPayloadValidator', () => {
 
 describe('parseAndValidateAiJson', () => {
   const SampleSchema = z.object({
-    intent: z.enum(['capture', 'analyst']),
+    intent: z.enum(['architect', 'analyst']),
     count: z.number(),
   });
 
   it('parses fenced markdown JSON and prose-wrapped JSON', () => {
     assert.deepEqual(
-      parseAndValidateAiJson('```json\n{"intent":"capture","count":2}\n```', SampleSchema),
-      { intent: 'capture', count: 2 }
+      parseAndValidateAiJson('```json\n{"intent":"architect","count":2}\n```', SampleSchema),
+      { intent: 'architect', count: 2 }
     );
     assert.deepEqual(
       parseAndValidateAiJson('结果如下：{"intent":"analyst","count":5} 以上。', SampleSchema),

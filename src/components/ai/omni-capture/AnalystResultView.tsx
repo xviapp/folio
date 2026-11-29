@@ -1,25 +1,19 @@
 import Feather from '@expo/vector-icons/Feather';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { AssistantIntent } from '@/ai/agents';
 import type { AnalystAnswer } from '@/ai/schemas';
 import { SqlWidgetCard } from '@/components/charts/SqlWidgetCard';
 import { Palette } from '@/constants/design-tokens';
 import type { DashboardWidget } from '@/schema/view-dsl';
-import { IntentFallbackBar } from './IntentFallbackBar';
 
 export interface AnalystResultViewProps {
   answer: AnalystAnswer;
-  loading: boolean;
   onPinWidget: (w: DashboardWidget) => void;
-  onRetryAs: (intent: AssistantIntent) => void;
 }
 
 export function AnalystResultView({
   answer,
-  loading,
   onPinWidget,
-  onRetryAs,
 }: AnalystResultViewProps) {
   return (
     <View style={styles.resultSection}>
@@ -34,8 +28,6 @@ export function AnalystResultView({
       {answer.suggestedWidget ? (
         <SqlWidgetCard widget={answer.suggestedWidget} onPin={onPinWidget} />
       ) : null}
-
-      <IntentFallbackBar currentIntent="analyst" disabled={loading} onRetryAs={onRetryAs} />
     </View>
   );
 }
