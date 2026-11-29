@@ -8,6 +8,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 import { OmniCaptureModal } from '@/components/ai/OmniCaptureModal';
 import type { ThemeTokens } from '@/constants/design-tokens';
 import { OmniProvider, useRepository } from '@/context/omni-context';
+import { ReminderProvider } from '@/context/reminder-context';
 import { ThemeProvider, useTheme, useThemedStyles } from '@/context/theme-context';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -72,7 +73,9 @@ export default function RootLayout() {
       </Head>
       <ThemeProvider>
         <OmniProvider>
-          <AppShell />
+          <ReminderProvider>
+            <AppShell />
+          </ReminderProvider>
         </OmniProvider>
       </ThemeProvider>
     </SafeAreaProvider>

@@ -24,6 +24,8 @@ import {
   DynamicGalleryView,
 } from '@/components/dynamic-renderer/DynamicViews';
 import { SchemaEditorModal } from '@/components/dynamic-renderer/SchemaEditorModal';
+import { LibraryRemindersModal } from '@/components/reminders/LibraryRemindersModal';
+import { ReminderNudgeBar } from '@/components/reminders/ReminderNudgeBar';
 import { ContentTransitionView } from '@/components/ui/ContentTransitionView';
 import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import {
@@ -38,6 +40,7 @@ import {
   useRepository,
   useWidgetRevision,
 } from '@/context/omni-context';
+import { useReminders } from '@/context/reminder-context';
 import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { HydratedEntry, LibraryViewRecord } from '@/db/models';
 import {
@@ -45,6 +48,7 @@ import {
   type LibraryFilterSelection,
   type LibrarySortModeId,
 } from '@/engine/library-view-rules';
+import type { EvaluatedReminderView } from '@/engine/reminder-engine';
 import { useSwipeablePager } from '@/hooks/useSwipeablePager';
 import type {
   CalendarViewConfig,
@@ -192,6 +196,7 @@ export default function LibraryWorkspaceScreen() {
   const insets = useSafeAreaInsets();
   const { repo, revision } = useRepository();
   const { openOmniCapture } = useOmniModalActions();
+  const { rules, activeNudges, dismissRuleForPeriod } = useReminders();
   const { colors, tones } = useTheme();
   const styles = useThemedStyles(createStyles);
 
@@ -202,6 +207,8 @@ export default function LibraryWorkspaceScreen() {
   const [selectedFilter, setSelectedFilter] = useState<LibraryFilterSelection | null>(null);
   const [sortMode, setSortMode] = useState<LibrarySortModeId>('view_default');
   const [entryModalOpen, setEntryModalOpen] = useState(false);
+  const [entryModalLibSlug, setEntryModalLibSlug] = useState<string | null>(null);
+  const [remindersModalOpen, setRemindersModalOpen] = useState(false);
   const [schemaModalOpen, setSchemaModalOpen] = useState(false);
   const [schemaParentSlug, setSchemaParentSlug] = useState<string | null>(null);
 
@@ -336,6 +343,46 @@ export default function LibraryWorkspaceScreen() {
     () => (rootParent && childLibraries.length > 0 ? [rootParent, ...childLibraries] : []),
     [rootParent, childLibraries]
   );
+
+  const workspaceChildLibs = useMemo(
+    () => (library && !library.parentLibrarySlug ? childLibraries : []),
+    [library, childLibraries]
+  );
+
+  const scopedRuleSlugSet = useMemo(() => {
+    if (!library) return new Set<string>();
+    return new Set([library.slug, ...workspaceChildLibs.map((c) => c.slug)]);
+  }, [library, workspaceChildLibs]);
+
+  const scopedRules = useMemo(
+    () => rules.filter((r) => r.librarySlug !== null && scopedRuleSlugSet.has(r.librarySlug)),
+    [rules, scopedRuleSlugSet]
+  );
+
+  const scopedNudges = useMemo(
+    () =>
+      activeNudges.filter(
+        (v) => v.rule.librarySlug !== null && scopedRuleSlugSet.has(v.rule.librarySlug)
+      ),
+    [activeNudges, scopedRuleSlugSet]
+  );
+
+  const hasEnabledReminder = useMemo(
+    () => scopedRules.some((r) => r.isEnabled),
+    [scopedRules]
+  );
+
+  const entryModalLibrary = useMemo(() => {
+    if (!entryModalLibSlug || !library || entryModalLibSlug === library.slug) {
+      return library;
+    }
+    return workspaceChildLibs.find((c) => c.slug === entryModalLibSlug) ?? library;
+  }, [entryModalLibSlug, library, workspaceChildLibs]);
+
+  const handleReminderAction = useCallback((item: EvaluatedReminderView) => {
+    setEntryModalLibSlug(item.rule.librarySlug);
+    setEntryModalOpen(true);
+  }, []);
 
   const shouldLoadStats = statsViewIdx >= 0 && Math.abs(safeTabIndex - statsViewIdx) <= 1;
 
@@ -649,6 +696,27 @@ export default function LibraryWorkspaceScreen() {
           </Pressable>
 
           <Pressable
+            id="btn-library-reminders"
+            onPress={() => setRemindersModalOpen(true)}
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.iconCircle,
+              hasEnabledReminder && { backgroundColor: tone.soft },
+              pressed && styles.pressedScale,
+            ]}
+            accessibilityLabel={`配置 ${library.name} 定期提醒`}
+          >
+            <Feather
+              name="bell"
+              size={16}
+              color={hasEnabledReminder ? tone.solid : colors.inkPrimary}
+            />
+            {hasEnabledReminder ? (
+              <View style={[styles.searchActiveDot, { backgroundColor: tone.solid }]} />
+            ) : null}
+          </Pressable>
+
+          <Pressable
             id="btn-library-configure-schema"
             onPress={() => {
               setSchemaParentSlug(null);
@@ -662,7 +730,10 @@ export default function LibraryWorkspaceScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => setEntryModalOpen(true)}
+            onPress={() => {
+              setEntryModalLibSlug(null);
+              setEntryModalOpen(true);
+            }}
             style={({ pressed }) => [
               styles.addBtn,
               { backgroundColor: tone.solid },
@@ -696,8 +767,16 @@ export default function LibraryWorkspaceScreen() {
         ) : null}
       </View>
 
-      {familyLibraries.length > 1 || hasMultipleViews ? (
+      {familyLibraries.length > 1 || hasMultipleViews || scopedNudges.length > 0 ? (
         <View style={styles.stickyControls}>
+          {scopedNudges.length > 0 ? (
+            <ReminderNudgeBar
+              items={scopedNudges}
+              onAction={handleReminderAction}
+              onDismiss={(ruleId) => void dismissRuleForPeriod(ruleId)}
+            />
+          ) : null}
+
           {familyLibraries.length > 1 ? (
             <ScrollView
               horizontal
@@ -789,8 +868,18 @@ export default function LibraryWorkspaceScreen() {
 
       <DynamicEntryFormModal
         visible={entryModalOpen}
-        library={library}
-        onClose={() => setEntryModalOpen(false)}
+        library={entryModalLibrary ?? library}
+        onClose={() => {
+          setEntryModalOpen(false);
+          setEntryModalLibSlug(null);
+        }}
+      />
+
+      <LibraryRemindersModal
+        visible={remindersModalOpen}
+        fixedLibrary={library}
+        childLibraries={workspaceChildLibs}
+        onClose={() => setRemindersModalOpen(false)}
       />
 
       <SchemaEditorModal

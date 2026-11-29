@@ -35,6 +35,7 @@ import {
   useOmniModalState,
   useRepository,
 } from '@/context/omni-context';
+import { useReminders } from '@/context/reminder-context';
 import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { ArchitectLibraryDiff } from '@/db/models';
 import { createId } from '@/engine/id';
@@ -98,6 +99,7 @@ function OmniCaptureBody() {
   const nav = useSafeNavigation();
   const insets = useSafeAreaInsets();
   const { repo, libraries, revision, hasApiKey } = useRepository();
+  const { notificationPermission, requestNotificationPermission } = useReminders();
   const { omniScene, omniTargetSlug, omniInitialAction } = useOmniModalState();
   const { closeOmniCapture } = useOmniModalActions();
 
@@ -236,9 +238,15 @@ function OmniCaptureBody() {
   const handleConfirmPlan = () => {
     if (!repo || !isArchitectRole || result?.role !== 'architect') return;
     try {
+      const hasEnabledReminders = (result.plan.reminderRules ?? []).some(
+        (r) => r.isEnabled !== false
+      );
       repo.applyArchitectPlan(result.plan, {
         allowDestructiveFieldChanges: hasDestructivePlanChanges,
       });
+      if (hasEnabledReminders && notificationPermission === 'undetermined') {
+        void requestNotificationPermission();
+      }
       closeOmniCapture();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));

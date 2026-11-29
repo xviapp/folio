@@ -10,6 +10,7 @@ import {
   buildAnalystSystemPrompt,
   buildArchitectSystemPrompt,
   buildDatabaseCatalogPrompt,
+  buildReminderCheckSystemPrompt,
   buildTimelineOrganizeSystemPrompt,
 } from './prompts';
 import {
@@ -17,11 +18,14 @@ import {
   ArchitectPlanSchema,
   getAnalystJsonSchema,
   getArchitectJsonSchema,
+  getReminderCheckJsonSchema,
   getTimelineOrganizeJsonSchema,
   parseAndValidateAiJson,
+  ReminderCheckResultSchema,
   TimelineOrganizeResultSchema,
   type AnalystAnswer,
   type ArchitectPlan,
+  type ReminderCheckResult,
   type TimelineOrganizeResult,
 } from './schemas';
 import { getAiPreferences } from './settings-store';
@@ -110,7 +114,23 @@ export async function runArchitectAgent(
       ? `\n\n当前表间关系（library_relations）：\n${JSON.stringify(existingRelations)}`
       : '';
 
-  const userMessage = `当前已启用分类结构与视图 JSON：\n${JSON.stringify(existingLibs)}${disabledBlock}${relBlock}${focusBlock}\n\n用户的分类/视图定制需求：\n${userPrompt}`;
+  const existingReminders = repo.listReminderRules().map((r) => ({
+    id: r.id,
+    librarySlug: r.librarySlug,
+    title: r.title,
+    scheduleType: r.scheduleType,
+    weekdays: r.weekdays,
+    timeHHmm: r.timeHHmm,
+    mode: r.mode,
+    isEnabled: r.isEnabled,
+  }));
+
+  const reminderBlock =
+    existingReminders.length > 0
+      ? `\n\n当前已配置提醒规则（除非用户要求新增或调整提醒，否则 reminderRules 请返回空数组 []，勿重复生成已有规则）：\n${JSON.stringify(existingReminders)}`
+      : '';
+
+  const userMessage = `当前已启用分类结构与视图 JSON：\n${JSON.stringify(existingLibs)}${disabledBlock}${relBlock}${reminderBlock}${focusBlock}\n\n用户的分类/视图定制需求：\n${userPrompt}`;
 
   const chatRunner = context?.chatRunner ?? callDeepSeekChat;
   const { message } = await chatRunner({
@@ -301,4 +321,107 @@ export async function runAnalystAgent(
   });
 
   return parseAndValidateAiJson(finalContent, AnalystAnswerSchema);
+}
+
+/**
+ * 4. 定期提醒与激励智能检查 Agent（按需结合本地数据判定 remind / achieved / skip）
+ */
+export async function runReminderCheckAgent(
+  repo: OmniRepository,
+  params: {
+    title: string;
+    checkPrompt: string;
+    targetLibrarySlug?: string | null;
+    nowDateStr?: string;
+    nowTimeHHmm?: string;
+    weekdayLabel?: string;
+    signal?: AbortSignal;
+    toolLoopRunner?: typeof runDeepSeekToolLoop;
+  }
+): Promise<ReminderCheckResult> {
+  const todayStr = params.nowDateStr ?? formatLocalDate();
+  const catalog = buildDatabaseCatalogPrompt(
+    repo.getLibraryCatalogItems(false, { enabledOnly: true })
+  );
+  const schemaSpec = JSON.stringify(getReminderCheckJsonSchema());
+  const systemPrompt = buildReminderCheckSystemPrompt(schemaSpec);
+
+  const recentPosts = repo
+    .listTimelinePosts({ limit: 25 })
+    .map((p) => `[${p.occurredDate}] ${p.narrative || p.rawInput}`)
+    .join('\n');
+
+  let targetLibEntriesText = '';
+  if (params.targetLibrarySlug) {
+    const lib = repo.getLibraryBySlug(params.targetLibrarySlug);
+    if (lib && lib.isEnabled) {
+      const recentEntries = repo
+        .listHydratedEntries(lib.slug)
+        .slice(0, 15)
+        .map((e) => `- (${formatLocalDate(e.createdAt)}) ${e.titleSummary}: ${JSON.stringify(e.rawData)}`)
+        .join('\n');
+      targetLibEntriesText = `\n\n关联专题「${lib.icon} ${lib.name}」(slug: \`${lib.slug}\`) 最近记录：\n${recentEntries || '（暂无记录）'}`;
+    }
+  }
+
+  const timeMeta = [
+    `今天日期：${todayStr}`,
+    params.weekdayLabel ? `星期：${params.weekdayLabel}` : '',
+    params.nowTimeHHmm ? `当前时间：${params.nowTimeHHmm}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const userPrompt = `${timeMeta}
+规则标题：${params.title}
+检查与提醒条件：${params.checkPrompt}
+
+最近日常时间线记录（供快速核对，如需更精确统计请调用 execute_readonly_sql）：
+${recentPosts || '（暂无日常动态）'}${targetLibEntriesText}`;
+
+  const toolLoopRunner = params.toolLoopRunner ?? runDeepSeekToolLoop;
+  const { finalContent } = await toolLoopRunner({
+    reasoningEffort: 'low',
+    maxIterations: 3,
+    signal: params.signal,
+    initialMessages: [
+      { role: 'system', content: `${systemPrompt}\n\n${catalog}` },
+      { role: 'user', content: userPrompt },
+    ],
+    tools: [
+      {
+        type: 'function',
+        function: {
+          name: 'execute_readonly_sql',
+          description: '在本地 SQLite 只读连接上执行单条 SELECT / WITH 查询并返回 JSON 行数组',
+          parameters: {
+            type: 'object',
+            properties: {
+              sql: {
+                type: 'string',
+                description:
+                  '只读 SQLite SELECT 语句，可查询 v_<slug>、v_timeline、timeline_entry_links 与 entry_relations',
+              },
+            },
+            required: ['sql'],
+          },
+        },
+      },
+    ],
+    executeTool: (name, args) => {
+      if (name !== 'execute_readonly_sql') {
+        return JSON.stringify({ error: `未知工具: ${name}` });
+      }
+      try {
+        const rows = repo.executeReadOnlyQuery(String(args.sql ?? ''));
+        return JSON.stringify({ rowCount: rows.length, rows: rows.slice(0, 30) });
+      } catch (err) {
+        return JSON.stringify({
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  });
+
+  return parseAndValidateAiJson(finalContent, ReminderCheckResultSchema);
 }

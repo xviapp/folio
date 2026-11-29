@@ -21,6 +21,8 @@ import {
   type ReasoningEffort,
 } from '@/ai/settings-store';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
+import { LibraryRemindersModal } from '@/components/reminders/LibraryRemindersModal';
+import { formatReminderScheduleSummary } from '@/components/reminders/RemindersConfigPanel';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import {
   type SegmentedTabOption,
@@ -28,6 +30,7 @@ import {
 } from '@/components/ui/SlidingSegmentedBar';
 import type { ThemeTokens } from '@/constants/design-tokens';
 import { readAtRevision, useRepository } from '@/context/omni-context';
+import { useReminders } from '@/context/reminder-context';
 import { type ThemeMode, useTheme, useThemedStyles } from '@/context/theme-context';
 import type { SnapshotUndoImpact } from '@/db/models';
 import {
@@ -56,8 +59,15 @@ const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
 export default function SettingsScreen() {
   const nav = useSafeNavigation();
   const { repo, libraries, revision, hasApiKey, refreshApiKeyState } = useRepository();
+  const { rules, toggleRuleEnabled } = useReminders();
   const { colors, themeMode, setThemeMode } = useTheme();
   const styles = useThemedStyles(createStyles);
+
+  const [reminderModalState, setReminderModalState] = useState<{
+    visible: boolean;
+    defaultCreateOpen?: boolean;
+    initialEditRuleId?: string | null;
+  }>({ visible: false });
 
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -486,7 +496,89 @@ export default function SettingsScreen() {
           ) : null}
         </View>
 
-        {/* 4. 最近操作记录 */}
+        {/* 4. 提醒与激励汇总 */}
+        <Text style={styles.groupHeading}>提醒与激励</Text>
+        <View style={styles.groupCard}>
+          {rules.map((rule, idx) => (
+            <React.Fragment key={rule.id}>
+              {idx > 0 ? <View style={styles.rowDivider} /> : null}
+              <View style={styles.listRow}>
+                <Pressable
+                  onPress={() =>
+                    setReminderModalState({
+                      visible: true,
+                      defaultCreateOpen: false,
+                      initialEditRuleId: rule.id,
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.reminderTapArea,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.rowIconWrap,
+                      {
+                        backgroundColor: rule.isEnabled
+                          ? colors.brandSoft
+                          : colors.bgSubtle,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name={rule.mode === 'ai_prompt' ? 'cpu' : 'bell'}
+                      size={16}
+                      color={rule.isEnabled ? colors.brand : colors.inkMuted}
+                    />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>
+                      {rule.libraryIcon ? `${rule.libraryIcon} ` : '✨ '}
+                      {rule.title}
+                    </Text>
+                    <Text style={styles.rowSub} numberOfLines={1}>
+                      {rule.libraryName ?? '日常通用日程'} ·{' '}
+                      {formatReminderScheduleSummary(rule)} ·{' '}
+                      {rule.mode === 'ai_prompt' ? 'AI 分析提醒' : '快捷打卡'}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Switch
+                  value={rule.isEnabled}
+                  onValueChange={(nextVal) => void toggleRuleEnabled(rule.id, nextVal)}
+                  trackColor={{ false: colors.borderStrong, true: colors.brand }}
+                />
+              </View>
+            </React.Fragment>
+          ))}
+
+          {rules.length > 0 ? <View style={styles.rowDivider} /> : null}
+
+          <Pressable
+            onPress={() =>
+              setReminderModalState({
+                visible: true,
+                defaultCreateOpen: true,
+                initialEditRuleId: null,
+              })
+            }
+            style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.78 }]}
+          >
+            <View style={[styles.rowIconWrap, { backgroundColor: colors.brandSoft }]}>
+              <Feather name="plus" size={16} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.rowTitle}>新建日程 / 打卡提醒</Text>
+              <Text style={styles.rowSub}>
+                为专题设置定期打卡激励，或让 AI 检查今日日程与学习计划
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.inkMuted} />
+          </Pressable>
+        </View>
+
+        {/* 5. 最近操作记录 */}
         <Text style={styles.groupHeading}>最近操作记录</Text>
         <View style={styles.groupCard}>
           {snapshots.length === 0 ? (
@@ -605,6 +697,13 @@ export default function SettingsScreen() {
         onCancel={() => setPendingUndo(null)}
         onConfirm={handleConfirmUndo}
       />
+
+      <LibraryRemindersModal
+        visible={reminderModalState.visible}
+        defaultCreateOpen={reminderModalState.defaultCreateOpen}
+        initialEditRuleId={reminderModalState.initialEditRuleId}
+        onClose={() => setReminderModalState({ visible: false })}
+      />
     </View>
   );
 }
@@ -700,6 +799,13 @@ const createStyles = ({ colors }: ThemeTokens) =>
       gap: 12,
       paddingHorizontal: 15,
       paddingVertical: 14,
+    },
+    reminderTapArea: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minWidth: 0,
     },
     rowDivider: {
       height: 1,

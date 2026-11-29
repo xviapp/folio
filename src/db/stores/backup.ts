@@ -4,8 +4,24 @@ import type { SyncSqlDriver } from '../types';
 import { dropLibrarySqlView } from '../view-compiler';
 import type { EntriesStore } from './entries-store';
 import type { LibrariesStore } from './libraries-store';
+import type { RemindersStore } from './reminders-store';
 import type { TimelineStore } from './timeline-store';
 import type { WidgetsStore } from './widgets-store';
+
+function sanitizeReminderRuleForExport(row: Record<string, unknown>): Record<string, unknown> {
+  if (typeof row.state_json !== 'string') return row;
+  try {
+    const parsed = JSON.parse(row.state_json) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !('scheduledNotifications' in parsed)) {
+      return row;
+    }
+    const next = { ...parsed };
+    delete next.scheduledNotifications;
+    return { ...row, state_json: JSON.stringify(next) };
+  } catch {
+    return row;
+  }
+}
 
 export function exportBackupBundleFromDriver(driver: SyncSqlDriver): FullBackupBundle {
   return {
@@ -23,6 +39,11 @@ export function exportBackupBundleFromDriver(driver: SyncSqlDriver): FullBackupB
     timelineEntryLinks: driver.getAllSync(
       'SELECT * FROM timeline_entry_links ORDER BY post_id ASC, sort_order ASC, created_at ASC'
     ),
+    reminderRules: driver
+      .getAllSync<Record<string, unknown>>(
+        'SELECT * FROM reminder_rules ORDER BY sort_order ASC, created_at ASC'
+      )
+      .map(sanitizeReminderRuleForExport),
   };
 }
 
@@ -32,6 +53,7 @@ export function importBackupBundleInternal(
   entries: EntriesStore,
   widgets: WidgetsStore,
   timeline: TimelineStore,
+  reminders: RemindersStore,
   bundle: FullBackupBundle
 ): void {
   if (
@@ -55,6 +77,7 @@ export function importBackupBundleInternal(
   driver.execSync('DELETE FROM timeline_posts;');
   driver.execSync('DELETE FROM entry_relations;');
   driver.execSync('DELETE FROM entries;');
+  driver.execSync('DELETE FROM reminder_rules;');
   driver.execSync('DELETE FROM library_views;');
   driver.execSync('DELETE FROM library_relations;');
   driver.execSync('DELETE FROM dashboard_widgets;');
@@ -84,6 +107,12 @@ export function importBackupBundleInternal(
 
   for (const link of bundle.timelineEntryLinks) {
     timeline.insertRawTimelineLinkIfValid(link);
+  }
+
+  if (Array.isArray(bundle.reminderRules)) {
+    for (const r of bundle.reminderRules) {
+      reminders.insertRawReminderRule(r, { stripScheduledNotifications: true });
+    }
   }
 
   libraries.syncAllLibraryRelations();

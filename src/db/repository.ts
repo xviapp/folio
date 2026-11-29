@@ -21,6 +21,9 @@ import type {
   LibraryRelationRecord,
   LibraryViewInput,
   ListTimelinePostsOptions,
+  ReminderRuleInput,
+  ReminderRuleRecord,
+  ReminderRuntimeState,
   SavedDashboardWidget,
   SnapshotUndoImpact,
   TimelinePostRecord,
@@ -31,6 +34,10 @@ import { buildDefaultSeedBundle, BUILT_IN_EXTENSION_TEMPLATES } from './seed-tem
 import { exportBackupBundleFromDriver, importBackupBundleInternal } from './stores/backup';
 import { EntriesStore, getRelationFieldsSignature } from './stores/entries-store';
 import { LibrariesStore } from './stores/libraries-store';
+import {
+  type ListReminderRulesOptions,
+  RemindersStore,
+} from './stores/reminders-store';
 import { SnapshotsStore } from './stores/snapshots-store';
 import { TimelineStore } from './stores/timeline-store';
 import { WidgetsStore } from './stores/widgets-store';
@@ -87,6 +94,7 @@ export class OmniRepository {
   private entriesStore: EntriesStore;
   private widgetsStore: WidgetsStore;
   private timelineStore: TimelineStore;
+  private remindersStore: RemindersStore;
   private snapshotsStore: SnapshotsStore;
 
   constructor(driver: SyncSqlDriver) {
@@ -95,12 +103,14 @@ export class OmniRepository {
     this.entriesStore = new EntriesStore(driver, this.librariesStore);
     this.widgetsStore = new WidgetsStore(driver, this.librariesStore);
     this.timelineStore = new TimelineStore(driver, this.librariesStore);
+    this.remindersStore = new RemindersStore(driver, this.librariesStore);
     this.snapshotsStore = new SnapshotsStore(
       driver,
       this.librariesStore,
       this.entriesStore,
       this.widgetsStore,
-      this.timelineStore
+      this.timelineStore,
+      this.remindersStore
     );
 
     const prevSchemaVersion = initCoreSchema(this.driver);
@@ -369,6 +379,7 @@ export class OmniRepository {
         libViews: Array<Record<string, unknown>>;
         libEntries: Array<Record<string, unknown>>;
         matchedWidgets: Array<Record<string, unknown>>;
+        libReminderRules: Array<Record<string, unknown>>;
         detachedChildLibraries: Array<{
           id: string;
           parent_slug: string | null;
@@ -387,6 +398,10 @@ export class OmniRepository {
         );
         const libEntries = this.driver.getAllSync<Record<string, unknown>>(
           'SELECT * FROM entries WHERE library_id = ? ORDER BY created_at ASC',
+          [libId]
+        );
+        const libReminderRules = this.driver.getAllSync<Record<string, unknown>>(
+          'SELECT * FROM reminder_rules WHERE library_id = ? ORDER BY sort_order ASC',
           [libId]
         );
         const detachedTimelineLinks = this.driver.getAllSync<Record<string, unknown>>(
@@ -431,6 +446,7 @@ export class OmniRepository {
           libViews,
           libEntries,
           matchedWidgets,
+          libReminderRules,
           detachedChildLibraries,
           detachedSources,
           detachedTimelineLinks,
@@ -454,6 +470,9 @@ export class OmniRepository {
           libraryViews: snapshotData.libViews,
           entries: snapshotData.libEntries,
           widgets: snapshotData.matchedWidgets,
+          ...(snapshotData.libReminderRules.length > 0
+            ? { reminderRules: snapshotData.libReminderRules }
+            : {}),
           detachedChildLibraries: snapshotData.detachedChildLibraries,
           detachedSources: snapshotData.detachedSources,
           ...(snapshotData.detachedTimelineLinks.length > 0
@@ -936,6 +955,78 @@ export class OmniRepository {
     return this.driver.queryReadOnlySync(sql);
   }
 
+  // ==================== 定期提醒与激励规则（Reminders） ====================
+
+  listReminderRules(options?: ListReminderRulesOptions): ReminderRuleRecord[] {
+    return this.remindersStore.listReminderRules(options);
+  }
+
+  getReminderRuleById(id: string): ReminderRuleRecord | null {
+    return this.remindersStore.getReminderRuleById(id);
+  }
+
+  upsertReminderRule(input: ReminderRuleInput): string {
+    const id = this.runWriteTransaction(() =>
+      this.remindersStore.upsertReminderRuleInternal(input)
+    );
+    this.notify('data');
+    return id;
+  }
+
+  setReminderRuleEnabled(id: string, isEnabled: boolean): void {
+    this.runWriteTransaction(() => {
+      this.remindersStore.setReminderRuleEnabledInternal(id, isEnabled);
+    });
+    this.notify('data');
+  }
+
+  patchReminderRuntimeState(
+    id: string,
+    patch: Partial<ReminderRuntimeState>,
+    options?: { silent?: boolean }
+  ): ReminderRuleRecord | null {
+    const updated = this.runWriteTransaction(() =>
+      this.remindersStore.patchReminderRuntimeStateInternal(id, patch)
+    );
+    if (updated && !options?.silent) {
+      this.notify('data');
+    }
+    return updated;
+  }
+
+  deleteReminderRule(id: string): ReminderRuleRecord | null {
+    const removed = this.runWriteTransaction(() =>
+      this.remindersStore.deleteReminderRuleInternal(id)
+    );
+    if (removed) {
+      this.notify('data');
+    }
+    return removed;
+  }
+
+  /**
+   * 生成持久化 SQLite 写入游标，用于 AI 提醒规则缓存失效判定（跨进程重启稳定）
+   */
+  computeReminderDataCursor(libraryId: string | null): string {
+    if (libraryId) {
+      const row = this.driver.getFirstSync<{ entry_sig: string; post_sig: string }>(
+        `SELECT
+           (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), 0) FROM entries WHERE library_id = ?) AS entry_sig,
+           (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), 0) FROM timeline_posts) AS post_sig`,
+        [libraryId]
+      );
+      return `${row?.entry_sig ?? '0:0'}|${row?.post_sig ?? '0:0'}`;
+    }
+
+    const row = this.driver.getFirstSync<{ entry_sig: string; post_sig: string }>(
+      `SELECT
+         (SELECT COUNT(*) || ':' || COALESCE(MAX(e.updated_at), 0)
+          FROM entries e JOIN libraries l ON l.id = e.library_id WHERE l.is_enabled = 1) AS entry_sig,
+         (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), 0) FROM timeline_posts) AS post_sig`
+    );
+    return `${row?.entry_sig ?? '0:0'}|${row?.post_sig ?? '0:0'}`;
+  }
+
   // ==================== Architect 演进、增量撤销与全量备份 ====================
 
   analyzeArchitectPlanDiff(plan: ArchitectPlan): ArchitectLibraryDiff[] {
@@ -983,6 +1074,7 @@ export class OmniRepository {
         this.entriesStore,
         this.widgetsStore,
         this.timelineStore,
+        this.remindersStore,
         bundle
       );
     });

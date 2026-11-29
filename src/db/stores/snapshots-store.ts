@@ -23,6 +23,7 @@ import {
   type EntriesStore,
 } from './entries-store';
 import type { LibrariesStore } from './libraries-store';
+import type { RemindersStore } from './reminders-store';
 import type { TimelineStore } from './timeline-store';
 import type { WidgetsStore } from './widgets-store';
 
@@ -259,7 +260,8 @@ export class SnapshotsStore {
     private libraries: LibrariesStore,
     private entries: EntriesStore,
     private widgets: WidgetsStore,
-    private timeline: TimelineStore
+    private timeline: TimelineStore,
+    private reminders: RemindersStore
   ) {}
 
   saveSnapshotInternal(summary: string, payload: SnapshotPayload): string {
@@ -475,12 +477,86 @@ export class SnapshotsStore {
         );
       }
 
+      const createdReminderRuleIds: string[] = [];
+      const previousReminderRules: Array<Record<string, unknown>> = [];
+
+      if (Array.isArray(plan.reminderRules) && plan.reminderRules.length > 0) {
+        this.libraries.invalidateCache();
+        const recordedPrevRemIds = new Set<string>();
+        plan.reminderRules.forEach((rb, idx) => {
+          try {
+            const targetLib = rb.librarySlug
+              ? this.libraries.getLibraryBySlug(rb.librarySlug)
+              : null;
+            const targetLibId = targetLib?.id ?? null;
+
+            let existingRem = rb.id
+              ? this.driver.getFirstSync<Record<string, unknown>>(
+                  'SELECT * FROM reminder_rules WHERE id = ?',
+                  [rb.id]
+                )
+              : null;
+
+            if (!existingRem) {
+              existingRem = targetLibId
+                ? this.driver.getFirstSync<Record<string, unknown>>(
+                    'SELECT * FROM reminder_rules WHERE library_id = ? AND title = ? ORDER BY sort_order ASC LIMIT 1',
+                    [targetLibId, rb.title.trim()]
+                  )
+                : this.driver.getFirstSync<Record<string, unknown>>(
+                    'SELECT * FROM reminder_rules WHERE library_id IS NULL AND title = ? ORDER BY sort_order ASC LIMIT 1',
+                    [rb.title.trim()]
+                  );
+            }
+
+            const matchedExistingId = existingRem ? String(existingRem.id) : undefined;
+            if (
+              existingRem &&
+              matchedExistingId &&
+              !recordedPrevRemIds.has(matchedExistingId) &&
+              !createdReminderRuleIds.includes(matchedExistingId)
+            ) {
+              recordedPrevRemIds.add(matchedExistingId);
+              previousReminderRules.push(existingRem);
+            }
+
+            const rid = this.reminders.upsertReminderRuleInternal(
+              {
+                id: matchedExistingId ?? rb.id,
+                librarySlug: rb.librarySlug ?? null,
+                title: rb.title,
+                isEnabled: rb.isEnabled,
+                scheduleType: rb.scheduleType,
+                weekdays: rb.weekdays,
+                timeHHmm: rb.timeHHmm,
+                mode: rb.mode,
+                period: rb.period,
+                metricType: rb.metricType,
+                metricFieldKey: rb.metricFieldKey ?? null,
+                dateFieldKey: rb.dateFieldKey ?? null,
+                targetValue: rb.targetValue,
+                checkPrompt: rb.checkPrompt,
+                remindText: rb.remindText,
+              },
+              { sortOrder: idx }
+            );
+            if (!existingRem) {
+              createdReminderRuleIds.push(rid);
+            }
+          } catch {
+            // 跳过无效提醒配置，不阻塞主模型创建
+          }
+        });
+      }
+
       snapshotId = this.saveSnapshotInternal(plan.summary || '更新分类与样式', {
         kind: 'architect_plan',
         createdLibraries,
         previousLibraries,
         previousLibraryViews,
         createdWidgetIds: [],
+        ...(createdReminderRuleIds.length > 0 ? { createdReminderRuleIds } : {}),
+        ...(previousReminderRules.length > 0 ? { previousReminderRules } : {}),
         ...(trimmedSources.length > 0 ? { trimmedSources } : {}),
       });
     });
@@ -499,17 +575,23 @@ export class SnapshotsStore {
     }
 
     if (createdWidgetIds.length > 0 && snapshotId) {
-      this.driver.runSync('UPDATE ai_snapshots SET snapshot_json = ? WHERE id = ?', [
-        JSON.stringify({
-          kind: 'architect_plan',
-          createdLibraries,
-          previousLibraries,
-          previousLibraryViews,
-          createdWidgetIds,
-          ...(trimmedSources.length > 0 ? { trimmedSources } : {}),
-        } satisfies SnapshotPayload),
-        snapshotId,
-      ]);
+      const existingSnapRow = this.driver.getFirstSync<{ snapshot_json: string }>(
+        'SELECT snapshot_json FROM ai_snapshots WHERE id = ?',
+        [snapshotId]
+      );
+      if (existingSnapRow) {
+        const parsedPayload = JSON.parse(existingSnapRow.snapshot_json) as Extract<
+          SnapshotPayload,
+          { kind: 'architect_plan' }
+        >;
+        this.driver.runSync('UPDATE ai_snapshots SET snapshot_json = ? WHERE id = ?', [
+          JSON.stringify({
+            ...parsedPayload,
+            createdWidgetIds,
+          } satisfies SnapshotPayload),
+          snapshotId,
+        ]);
+      }
     }
 
     return snapshotId;
@@ -1294,6 +1376,11 @@ export class SnapshotsStore {
       for (const w of payload.widgets) {
         this.widgets.insertRawWidget(w);
       }
+      if (payload.reminderRules) {
+        for (const r of payload.reminderRules) {
+          this.reminders.insertRawReminderRule(r, { stripScheduledNotifications: true });
+        }
+      }
       if (payload.detachedChildLibraries) {
         for (const child of payload.detachedChildLibraries) {
           this.driver.runSync(
@@ -1443,6 +1530,16 @@ export class SnapshotsStore {
 
       for (const wid of payload.createdWidgetIds) {
         this.driver.runSync('DELETE FROM dashboard_widgets WHERE id = ?', [wid]);
+      }
+      if (payload.createdReminderRuleIds) {
+        for (const rid of payload.createdReminderRuleIds) {
+          this.driver.runSync('DELETE FROM reminder_rules WHERE id = ?', [rid]);
+        }
+      }
+      if (payload.previousReminderRules) {
+        for (const r of payload.previousReminderRules) {
+          this.reminders.insertRawReminderRule(r, { stripScheduledNotifications: true });
+        }
       }
 
       this.libraries.syncAllLibraryRelations();

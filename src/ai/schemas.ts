@@ -1,13 +1,21 @@
 import { z } from 'zod';
-import { DashboardWidgetSchema, LibraryBlueprintSchema } from '@/schema/view-dsl';
+import {
+  DashboardWidgetSchema,
+  LibraryBlueprintSchema,
+  ReminderBlueprintSchema,
+} from '@/schema/view-dsl';
 
 /**
- * AI 建筑师（Architect Agent）一次性创建或增量演进分类 + 看板的结构化协议
+ * AI 建筑师（Architect Agent）一次性创建或增量演进分类 + 看板 + 定期提醒的结构化协议
  */
 export const ArchitectPlanSchema = z.object({
-  summary: z.string().describe('向用户简要说明本次新建或修改了哪些分类、字段、关联与视图'),
+  summary: z.string().describe('向用户简要说明本次新建或修改了哪些分类、字段、关联、视图与提醒规则'),
   libraries: z.array(LibraryBlueprintSchema),
   dashboardWidgets: z.array(DashboardWidgetSchema).default([]),
+  reminderRules: z
+    .array(ReminderBlueprintSchema)
+    .optional()
+    .describe('可选：按用户要求为新建或已有分类配置的定期打卡或 AI 分析提醒规则（未要求提醒时省略或留空数组）'),
 });
 
 export type ArchitectPlan = z.infer<typeof ArchitectPlanSchema>;
@@ -67,6 +75,25 @@ export const AnalystAnswerSchema = z.object({
 export type AnalystAnswer = z.infer<typeof AnalystAnswerSchema>;
 
 /**
+ * AI 定期提醒条件检查（Reminder Check Agent）输出协议
+ */
+export const ReminderCheckResultSchema = z.object({
+  status: z
+    .enum(['remind', 'achieved', 'skip'])
+    .describe(
+      'remind=尚未完成需要提醒；achieved=已完成并给予简短正向激励；skip=按规则语义当前无需提醒（如非目标日程）'
+    ),
+  headline: z.string().min(1).max(48).describe('简短醒目的卡片标题，如“今日 Rust 尚未打卡”或“已完成今日学习”'),
+  message: z
+    .string()
+    .min(1)
+    .max(160)
+    .describe('温和贴心的提醒督促短句或结合近期记录的个性化激励短句'),
+});
+
+export type ReminderCheckResult = z.infer<typeof ReminderCheckResultSchema>;
+
+/**
  * 使用 Zod v4 原生 z.toJSONSchema 导出供 DeepSeek 使用的 JSON Schema
  */
 export function getArchitectJsonSchema() {
@@ -79,6 +106,10 @@ export function getTimelineOrganizeJsonSchema() {
 
 export function getAnalystJsonSchema() {
   return z.toJSONSchema(AnalystAnswerSchema);
+}
+
+export function getReminderCheckJsonSchema() {
+  return z.toJSONSchema(ReminderCheckResultSchema);
 }
 
 /**

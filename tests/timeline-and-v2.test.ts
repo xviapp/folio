@@ -84,7 +84,13 @@ describe('1. Clean v2 schema, idempotency, cascades & v_timeline view', () => {
 
     const ver = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');
     assert.equal(ver?.user_version, LATEST_SCHEMA_VERSION);
-    assert.equal(LATEST_SCHEMA_VERSION, 3);
+    assert.equal(LATEST_SCHEMA_VERSION, 4);
+
+    const reminderCols = driver
+      .getAllSync<{ name: string }>('PRAGMA table_info(reminder_rules)')
+      .map((c) => c.name);
+    assert.ok(reminderCols.includes('check_prompt'));
+    assert.ok(reminderCols.includes('state_json'));
 
     const libCols = driver
       .getAllSync<{ name: string }>('PRAGMA table_info(libraries)')

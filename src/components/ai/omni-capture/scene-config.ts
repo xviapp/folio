@@ -18,9 +18,9 @@ const STATS_OVERVIEW_EXAMPLES: QuickExample[] = [
 
 const SETTINGS_ARCHITECT_EXAMPLES: QuickExample[] = [
   { tag: '新建分类', text: '帮我新建「宠物档案」和附属「疫苗医疗记录」，自动统计总花费' },
+  { tag: '定期提醒', text: '每天 21:30 检查我今天有没有学编程或阅读，没学的话温和提醒我' },
   { tag: '新增字段', text: '给「消费记录」新增「是否报销」开关字段，未报销时高亮提醒' },
   { tag: '调整视图', text: '给「物品与购物」开启画廊视图，方便按照片浏览所有物品' },
-  { tag: '丰富日记', text: '给「日记」新增「所在地点」文本字段，并开启画廊视图浏览照片' },
 ];
 
 /**
@@ -89,8 +89,8 @@ export function buildContextualExamples(params: {
           text: `给「${targetLib.name}」新增实用字段、自动汇总或提醒高亮规则`,
         },
         {
-          tag: '调整视图',
-          text: `优化「${targetLib.name}」的展示视图与卡片摘要信息`,
+          tag: '定期提醒',
+          text: `给「${targetLib.name}」设置每天晚上 21:00 的定期打卡或 AI 检查提醒`,
         },
         {
           tag: '配套图表',

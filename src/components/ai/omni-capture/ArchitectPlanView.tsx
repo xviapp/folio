@@ -162,6 +162,51 @@ export function ArchitectPlanView({
           同时会在统计页添加 {plan.dashboardWidgets.length} 张配套图表
         </Text>
       ) : null}
+
+      {(plan.reminderRules?.length ?? 0) > 0 ? (
+        <View style={styles.resultCard}>
+          <View style={styles.planViewsRow}>
+            <Feather name="bell" size={13} color={colors.brand} />
+            <Text style={styles.draftLibBadge}>
+              配套提醒与激励（{plan.reminderRules!.length} 条）
+            </Text>
+          </View>
+          {plan.reminderRules!.map((rule, idx) => {
+            const targetName = rule.librarySlug
+              ? (plan.libraries.find((l) => l.slug === rule.librarySlug)?.name ??
+                libMap.get(rule.librarySlug)?.name ??
+                rule.librarySlug)
+              : '日常通用日程';
+            const freqText =
+              rule.scheduleType === 'weekly' ? '每周指定日' : '每天';
+            const modeText =
+              rule.mode === 'ai_prompt' ? 'AI 分析提醒' : '快捷打卡';
+            const detailText =
+              rule.mode === 'ai_prompt'
+                ? rule.checkPrompt?.trim()
+                : rule.remindText?.trim();
+
+            return (
+              <View key={`${rule.title}_${idx}`} style={styles.aiPromptPreviewBox}>
+                <Feather
+                  name={rule.mode === 'ai_prompt' ? 'cpu' : 'check-circle'}
+                  size={12}
+                  color={colors.brand}
+                  style={{ marginTop: 2 }}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.reminderRuleTitle}>
+                    {rule.title} · {targetName} · {freqText} {rule.timeHHmm ?? '21:00'}（{modeText}）
+                  </Text>
+                  {detailText ? (
+                    <Text style={styles.aiPromptPreviewText}>{detailText}</Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -293,6 +338,11 @@ const createStyles = ({ colors }: ThemeTokens) =>
       fontSize: 11,
       lineHeight: 16,
       color: colors.inkSecondary,
+    },
+    reminderRuleTitle: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkPrimary,
     },
     fieldChip: {
       backgroundColor: colors.bgSurface,

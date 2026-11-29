@@ -18,11 +18,13 @@ import {
 } from '@/components/schema-editor/config';
 import { FieldsTab } from '@/components/schema-editor/FieldsTab';
 import { ViewsTab } from '@/components/schema-editor/ViewsTab';
+import { RemindersConfigPanel } from '@/components/reminders/RemindersConfigPanel';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
 import type { ThemeTokens } from '@/constants/design-tokens';
 import { VIEW_TYPE_META } from '@/constants/schema-meta';
 import { useOmniModalActions, useRepository } from '@/context/omni-context';
+import { useReminders } from '@/context/reminder-context';
 import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import { useSwipeablePager } from '@/hooks/useSwipeablePager';
@@ -135,6 +137,7 @@ function SchemaEditorBody({
   const { tones } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { repo, libraries } = useRepository();
+  const { rules } = useReminders();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
 
@@ -143,6 +146,25 @@ function SchemaEditorBody({
   );
   const [activeTabIndex, setActiveTabIndex] = useState(existingLibrary ? 1 : 0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const childLibsForExisting = useMemo(
+    () =>
+      existingLibrary && !existingLibrary.parentLibrarySlug
+        ? libraries.filter(
+            (l) => l.parentLibrarySlug === existingLibrary.slug && l.isEnabled
+          )
+        : [],
+    [existingLibrary, libraries]
+  );
+
+  const scopedReminderCount = useMemo(() => {
+    if (!existingLibrary) return 0;
+    const slugSet = new Set([
+      existingLibrary.slug,
+      ...childLibsForExisting.map((c) => c.slug),
+    ]);
+    return rules.filter((r) => r.librarySlug !== null && slugSet.has(r.librarySlug)).length;
+  }, [existingLibrary, childLibsForExisting, rules]);
 
   useEffect(() => {
     const title = existingLibrary
@@ -154,6 +176,7 @@ function SchemaEditorBody({
   }, [existingLibrary, draft.icon, draft.name, onHeaderTitleChange]);
 
   const initialTabKey = `${existingLibrary?.slug ?? 'new'}::${defaultParentSlug ?? ''}`;
+  const pageCount = existingLibrary ? 4 : 3;
   const {
     pagerRef,
     pagerScrollX,
@@ -163,7 +186,7 @@ function SchemaEditorBody({
     handlePagerMomentumEnd,
     onPagerScroll,
   } = useSwipeablePager({
-    pageCount: 3,
+    pageCount,
     activeIndex: activeTabIndex,
     onIndexChange: setActiveTabIndex,
     initialWidth: Math.min(screenWidth, 720),
@@ -363,8 +386,17 @@ function SchemaEditorBody({
       { key: 'basic', label: '基础', icon: 'sliders' as const },
       { key: 'fields', label: `字段 (${draft.fields.length})`, icon: 'list' as const },
       { key: 'views', label: `视图 (${draft.viewDrafts.length})`, icon: 'layout' as const },
+      ...(existingLibrary
+        ? [
+            {
+              key: 'reminders',
+              label: `提醒 (${scopedReminderCount})`,
+              icon: 'bell' as const,
+            },
+          ]
+        : []),
     ],
-    [draft.fields.length, draft.viewDrafts.length]
+    [draft.fields.length, draft.viewDrafts.length, existingLibrary, scopedReminderCount]
   );
 
   return (
@@ -453,6 +485,14 @@ function SchemaEditorBody({
           onSelectRightBadgeKey={(rightBadgeFieldKey) => patchDraft({ rightBadgeFieldKey })}
           onToggleFooterMetric={toggleFooterMetric}
         />
+
+        {existingLibrary ? (
+          <RemindersConfigPanel
+            width={effectiveWidth}
+            fixedLibrary={existingLibrary}
+            childLibraries={childLibsForExisting}
+          />
+        ) : null}
       </Animated.ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>

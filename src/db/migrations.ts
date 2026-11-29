@@ -1,6 +1,6 @@
 import type { SyncSqlDriver } from './types';
 
-export const LATEST_SCHEMA_VERSION = 3;
+export const LATEST_SCHEMA_VERSION = 4;
 export const MAX_AI_SNAPSHOTS = 20;
 
 export const TIMELINE_VIEW_SQL = `
@@ -166,6 +166,31 @@ CREATE INDEX IF NOT EXISTS idx_timeline_links_post
 
 CREATE INDEX IF NOT EXISTS idx_timeline_links_entry
   ON timeline_entry_links(entry_id);
+
+CREATE TABLE IF NOT EXISTS reminder_rules (
+  id TEXT PRIMARY KEY NOT NULL,
+  library_id TEXT DEFAULT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  is_enabled INTEGER NOT NULL DEFAULT 1,
+  schedule_type TEXT NOT NULL DEFAULT 'daily',
+  weekdays_json TEXT NOT NULL DEFAULT '[]',
+  time_hhmm TEXT NOT NULL DEFAULT '21:00',
+  mode TEXT NOT NULL DEFAULT 'local_habit',
+  period TEXT NOT NULL DEFAULT 'day',
+  metric_type TEXT NOT NULL DEFAULT 'count',
+  metric_field_key TEXT DEFAULT NULL,
+  date_field_key TEXT DEFAULT NULL,
+  target_value REAL NOT NULL DEFAULT 1,
+  check_prompt TEXT NOT NULL DEFAULT '',
+  remind_text TEXT NOT NULL DEFAULT '',
+  state_json TEXT NOT NULL DEFAULT '{}',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reminder_rules_library
+  ON reminder_rules(library_id, sort_order ASC);
 `;
 
 export function ensureTimelineSqlView(driver: SyncSqlDriver): void {

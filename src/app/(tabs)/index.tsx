@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { DynamicEntryFormModal } from '@/components/dynamic-renderer/DynamicEntryFormModal';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
+import { ReminderNudgeBar } from '@/components/reminders/ReminderNudgeBar';
 import {
   type TimelineComposerInitialAction,
   TimelineComposerModal,
@@ -41,9 +42,11 @@ import {
   useRepository,
   useTimelineOrganizer,
 } from '@/context/omni-context';
+import { useReminders } from '@/context/reminder-context';
 import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord, TimelinePostRecord } from '@/db/models';
 import { buildOccurredAtForDate, formatLocalDate, shiftLocalDate } from '@/engine/date';
+import type { EvaluatedReminderView } from '@/engine/reminder-engine';
 import { useSafeNavigation } from '@/utils/navigation';
 
 const ISO_DATE_PARAM_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -59,6 +62,7 @@ export default function DailyTimelineScreen() {
   const styles = useThemedStyles(createStyles);
   const { repo, libraries, revision, hasApiKey, persistWarning, dismissPersistWarning } =
     useRepository();
+  const { activeNudges, dismissRuleForPeriod } = useReminders();
   const {
     organizingPostIds,
     batchOrganizing,
@@ -678,6 +682,23 @@ export default function DailyTimelineScreen() {
     setPreviewImage({ uri, caption });
   }, []);
 
+  const handleReminderAction = useCallback(
+    (item: EvaluatedReminderView) => {
+      if (item.rule.librarySlug) {
+        const targetLib = libraries.find(
+          (l) => l.slug === item.rule.librarySlug && l.isEnabled
+        );
+        if (targetLib) {
+          setManualEntryLibrary(targetLib);
+          setManualModalVisible(true);
+          return;
+        }
+      }
+      handleOpenComposer('text');
+    },
+    [libraries, handleOpenComposer]
+  );
+
   return (
     <View style={styles.safeArea}>
       <TabPageHeader
@@ -841,6 +862,14 @@ export default function DailyTimelineScreen() {
             onOrganizeAll={handleOrganizeAllPending}
             onOpenSettings={handleOpenSettings}
           />
+
+          {!isCrossDayMode && selectedDate === todayStr && activeNudges.length > 0 ? (
+            <ReminderNudgeBar
+              items={activeNudges}
+              onAction={handleReminderAction}
+              onDismiss={(ruleId) => void dismissRuleForPeriod(ruleId)}
+            />
+          ) : null}
 
           {isCrossDayMode ? (
             dayGroups.length === 0 ? (

@@ -93,7 +93,8 @@ ${schemaSpec}
 7. 【AI 识别与操作提示（aiPrompt 与 aiHint）】
    - \`description\` 是展示在界面给用户看的简短简介（15~30字）；\`aiPrompt\` 是专门注入给 AI 归类与统计引擎阅读的**专属业务规则**（如什么内容该归入/排除、拍照重点提取什么、跨表协同或特殊统计口径）。
    - 新建或定制专题时，请主动编写精炼实用的 \`aiPrompt\`，并在具有特殊填值、估算或关联约束的字段上配置 \`aiHint\`；修改已有专题时，除非用户要求调整，否则保留原有的 \`aiPrompt\`、\`autoOrganize\` 与字段 \`aiHint\`。
-8. 【启用状态与同步开关】\`isEnabled\` 控制分类是否启用（默认 true），\`autoSyncTimeline\` 控制手动录入时是否同步到日常（默认 true），\`autoOrganize\` 控制日常自动归类是否允许向该表新建记录（默认 true，纯静态参考字典可设为 false）。修改已有启用分类时切勿擅自将 \`isEnabled\` 设为 false；已停用分类精简清单仅用于防 slug 冲突，除非用户明确指定否则不要修改。`;
+8. 【启用状态与同步开关】\`isEnabled\` 控制分类是否启用（默认 true），\`autoSyncTimeline\` 控制手动录入时是否同步到日常（默认 true），\`autoOrganize\` 控制日常自动归类是否允许向该表新建记录（默认 true，纯静态参考字典可设为 false）。修改已有启用分类时切勿擅自将 \`isEnabled\` 设为 false；已停用分类精简清单仅用于防 slug 冲突，除非用户明确指定否则不要修改。
+9. 【定期提醒与激励（reminderRules）】当用户明确要求为某分类或日常设置定期提醒、打卡督促或按条件检查（如“每天晚上9点提醒读书”“今天没学英语的话提醒我”）时，在 \`reminderRules\` 输出对应配置：纯计数/时长打卡优先用 \`mode="local_habit"\`，含自然语言复杂条件或复盘要求用 \`mode="ai_prompt"\` 并写好 \`checkPrompt\` 与锁屏兜底 \`remindText\`；未要求提醒时 \`reminderRules\` 留空数组 \`[]\`。`;
 }
 
 export function buildTimelineOrganizeSystemPrompt(schemaSpec: string): string {
@@ -136,4 +137,18 @@ export function buildAnalystSystemPrompt(answerSchemaSpec: string): string {
 3. 拿到真实查询结果后，最终回复必须直接输出严格符合以下 JSON Schema 的纯 JSON 字符串（不要包裹额外散文）：
 ${answerSchemaSpec}
 4. 如果该问题适合用数字卡（kpi_number）、柱状图（bar）、折线图（line）或饼图（pie）展示，请一并填写 \`suggestedWidget\`，其 \`readonlySql\` 必须是你刚刚通过工具验证成功的 SQL，且 \`xKey\`/\`yKey\` 与 SQL 返回别名完全一致！`;
+}
+
+export function buildReminderCheckSystemPrompt(schemaSpec: string): string {
+  // 固定前缀置顶，命中 DeepSeek 前缀缓存
+  return `你是「个人全能日常记录 App」的定期提醒与激励评估助手。
+用户配置了一条定期检查规则（包含规则标题与自然语言条件指令）。请你核对用户本地 SQLite 中的近期日常动态（\`v_timeline\`）与专题记录（必要时可调用只读工具 \`execute_readonly_sql\` 精确查询），判断当前周期是否需要提醒或已经达成目标。
+
+判定准则：
+1. \`status = "remind"\`：根据规则要求，用户今天/当前周期**尚未完成**目标事项（例如规则说“今天没有学习 Rust 的话提醒我”，且今日日常与相关专题均无相关记录）。\`headline\` 写简短温和的提醒标题，\`message\` 写 1~2 句贴心不生硬的行动督促（若近几天有相关记录，可顺带提一嘴形成连贯感）。
+2. \`status = "achieved"\`：核对到用户今天/当前周期**已经完成**了规则关注的目标事项。\`headline\` 写达成确认标题，\`message\` 写一句真诚简短的正向激励反馈（引用真实记录细节，绝不编造）。
+3. \`status = "skip"\`：规则条件本身表明当前日期/场景不需要提醒（例如规则写“工作日没运动提醒我”而今天是周末，或条件前置不成立）。此时仍需填写简短说明供调试预览，前台会自动静默不打扰用户。
+
+必须直接输出严格符合以下 JSON Schema 的纯 JSON 对象（不要包裹额外散文）：
+${schemaSpec}`;
 }

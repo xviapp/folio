@@ -92,3 +92,74 @@ export function formatShortRelativeTime(ts: number, now: Date = new Date()): str
   if (diffDays < 7) return `${diffDays}天前`;
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
+
+const HH_MM_RE = /^(\d{1,2}):(\d{2})$/;
+
+/**
+ * 规范化 HH:mm（24 小时制），不合法时返回 fallback
+ */
+export function normalizeTimeHHmm(raw: string, fallback = '21:00'): string {
+  const match = HH_MM_RE.exec(String(raw ?? '').trim());
+  if (!match) return fallback;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return fallback;
+  }
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * 返回本地时间的 HH:mm 字符串
+ */
+export function formatLocalHHmm(input: Date | number = new Date()): string {
+  const d = input instanceof Date ? input : new Date(input);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * 返回指定 YYYY-MM-DD 的本地星期几（1 = 周一，7 = 周日）
+ */
+export function getIsoWeekday(isoDate: string): number {
+  const match = ISO_DATE_RE.exec(isoDate.trim());
+  const d = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date();
+  const jsDay = d.getDay();
+  return jsDay === 0 ? 7 : jsDay;
+}
+
+const WEEKDAY_CN = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+export function formatWeekdayLabel(weekday1To7: number): string {
+  return WEEKDAY_CN[weekday1To7] ?? '';
+}
+
+/**
+ * 返回指定 YYYY-MM-DD 所在本地自然周（周一至周日）的周一日期字符串 YYYY-MM-DD
+ */
+export function getLocalWeekMonday(isoDate: string): string {
+  const weekday = getIsoWeekday(isoDate);
+  return shiftLocalDate(isoDate, -(weekday - 1));
+}
+
+/**
+ * 将本地 YYYY-MM-DD 与 HH:mm 组合为毫秒时间戳（秒与毫秒为 0）
+ */
+export function buildLocalDateTimeTimestamp(isoDate: string, timeHHmm: string): number | null {
+  const dateMatch = ISO_DATE_RE.exec(isoDate.trim());
+  const timeMatch = HH_MM_RE.exec(timeHHmm.trim());
+  if (!dateMatch || !timeMatch) return null;
+  const h = Number(timeMatch[1]);
+  const m = Number(timeMatch[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return new Date(
+    Number(dateMatch[1]),
+    Number(dateMatch[2]) - 1,
+    Number(dateMatch[3]),
+    h,
+    m,
+    0,
+    0
+  ).getTime();
+}

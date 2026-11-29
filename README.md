@@ -16,14 +16,16 @@
    - **离线 SQL 图表看板**：支持「总览」置顶筛选、排序管理与按启用分类分页查看 KPI 指标、柱状图、折线图、饼图。
    - **AI 数据分析师**：右下角「问数据」胶囊挂载 `PRAGMA query_only = ON` 本地只读 SQLite 查询工具多轮校验真实数据，杜绝算术幻觉，生成的图表可一键固定到统计页或对应专题。
 4. **设置（Settings）**
-   - **外观主题与本地助手配置**：支持 **跟随系统 / 浅色 / 深色** 全局主题切换，以及本机 DeepSeek API Key、思考深度与联网补充开关配置。
+   - **外观主题、提醒激励与本地助手配置**：支持 **跟随系统 / 浅色 / 深色** 全局主题切换、全站定期提醒与打卡激励规则集中开关/新建，以及本机 DeepSeek API Key、思考深度与联网补充开关配置。
    - **纯本地隐私与可逆保护**：所有数据、图片与密钥仅存本机，提供本地数据概览快捷跳转、操作快照增量撤销与完整 **JSON v2** 备份导出/恢复。
 
 ## 技术架构亮点
 
-- **干净的 v2 SQLite Schema（WAL + JSON1）**：
-  - 核心表：`libraries`、`library_views`、`library_relations`、`entries`、`entry_relations`、`timeline_posts`、`timeline_entry_links`、`dashboard_widgets`、`ai_snapshots`。
+- **干净的 v4 SQLite Schema（WAL + JSON1）**：
+  - 核心表：`libraries`、`library_views`、`library_relations`、`entries`、`entry_relations`、`timeline_posts`、`timeline_entry_links`、`dashboard_widgets`、`reminder_rules`、`ai_snapshots`。
   - 分类结构变更零 `ALTER TABLE` 风险，自动同步编译逻辑只读 SQL 视图 `v_<slug>`；Web 预览自动切换至 WASM `sql.js` + IndexedDB 持久化驱动。
+- **双引擎定期提醒与正向激励**：
+  - 支持专题/子分类级（如「阅读记录」每日打卡、每周时长累计）零 Token 本地计数求和与连续达成 Streak 计算（`local_habit`），以及按自然语言 Prompt 结合只读 SQL 工具核对今日记录的智能检查（`ai_prompt`，带 SQLite 持久化写游标缓存防重与离线降级），配合滚动 7 天单次系统通知（当天提前打卡即刻精准撤销当日锁屏提醒，不影响明日提醒）。
 - **跨分类关联、汇总与零 `eval` 公式引擎**：
   - 独立关系边表 `entry_relations` 与 `library_relations` 支持主从父子分类、正向引用与反向回链（Backlinks），具备必填关联删除保护与增量快照撤销。
   - 支持正向及 `reverse:<slug>.<fieldKey>` 反向 `SUM / AVG / COUNT / MIN / MAX` 汇总，内置递归下降安全公式解析器（`DAYS_SINCE`、`DAYS_UNTIL`、`TODAY`、`ROUND`、`IF` 等）。

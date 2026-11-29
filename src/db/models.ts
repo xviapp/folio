@@ -7,6 +7,10 @@ import type {
   LibraryBlueprint,
   LibraryLayoutBundle,
   LibraryViewType,
+  ReminderMetricType,
+  ReminderMode,
+  ReminderPeriod,
+  ReminderScheduleType,
 } from '@/schema/view-dsl';
 
 export interface LibraryViewRecord {
@@ -238,6 +242,73 @@ export interface SavedDashboardWidget extends DashboardWidget {
   sortOrder: number;
 }
 
+export type ReminderEvalStatus = 'pending' | 'remind' | 'achieved' | 'skip';
+
+export interface ScheduledNotificationSlot {
+  dateKey: string;
+  timeHHmm: string;
+  notificationId: string;
+  signature?: string;
+}
+
+export interface ReminderRuntimeState {
+  periodKey?: string;
+  evaluatedDataCursor?: string;
+  evaluatedAt?: number;
+  isOfflineFallback?: boolean;
+  status?: ReminderEvalStatus;
+  headline?: string;
+  message?: string;
+  streakCount?: number;
+  currentValue?: number;
+  dismissedPeriodKey?: string;
+  scheduledNotifications?: ScheduledNotificationSlot[];
+}
+
+export interface ReminderRuleRecord {
+  id: string;
+  libraryId: string | null;
+  librarySlug: string | null;
+  libraryName: string | null;
+  libraryIcon: string | null;
+  libraryColor: AccentTone | null;
+  title: string;
+  isEnabled: boolean;
+  scheduleType: ReminderScheduleType;
+  weekdays: number[];
+  timeHHmm: string;
+  mode: ReminderMode;
+  period: ReminderPeriod;
+  metricType: ReminderMetricType;
+  metricFieldKey: string | null;
+  dateFieldKey: string | null;
+  targetValue: number;
+  checkPrompt: string;
+  remindText: string;
+  state: ReminderRuntimeState;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ReminderRuleInput {
+  id?: string;
+  librarySlug?: string | null;
+  title: string;
+  isEnabled?: boolean;
+  scheduleType?: ReminderScheduleType;
+  weekdays?: number[];
+  timeHHmm?: string;
+  mode?: ReminderMode;
+  period?: ReminderPeriod;
+  metricType?: ReminderMetricType;
+  metricFieldKey?: string | null;
+  dateFieldKey?: string | null;
+  targetValue?: number;
+  checkPrompt?: string;
+  remindText?: string;
+}
+
 export interface FullBackupBundle {
   version: 2;
   exportedAt: string;
@@ -247,6 +318,7 @@ export interface FullBackupBundle {
   widgets: Array<Record<string, unknown>>;
   timelinePosts: Array<Record<string, unknown>>;
   timelineEntryLinks: Array<Record<string, unknown>>;
+  reminderRules?: Array<Record<string, unknown>>;
 }
 
 export interface ArchitectFieldTypeChange {
@@ -316,6 +388,7 @@ export type SnapshotPayload =
       libraryViews: Array<Record<string, unknown>>;
       entries: Array<Record<string, unknown>>;
       widgets: Array<Record<string, unknown>>;
+      reminderRules?: Array<Record<string, unknown>>;
       detachedChildLibraries?: Array<{
         id: string;
         parent_slug: string | null;
@@ -336,6 +409,8 @@ export type SnapshotPayload =
       previousLibraries: Array<Record<string, unknown>>;
       previousLibraryViews: Array<Record<string, unknown>>;
       createdWidgetIds: string[];
+      createdReminderRuleIds?: string[];
+      previousReminderRules?: Array<Record<string, unknown>>;
       /** 记录方案变更 relation 字段时从记录裁剪/转换的原值与顺序，撤销方案时无损还原 */
       trimmedSources?: DetachedSourceRecord[];
     }

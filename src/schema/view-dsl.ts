@@ -163,3 +163,59 @@ export const LibraryBlueprintSchema = z.object({
 });
 
 export type LibraryBlueprint = z.infer<typeof LibraryBlueprintSchema>;
+
+export const ReminderScheduleTypeEnum = z.enum(['daily', 'weekly']);
+export type ReminderScheduleType = z.infer<typeof ReminderScheduleTypeEnum>;
+
+export const ReminderModeEnum = z.enum(['local_habit', 'ai_prompt']);
+export type ReminderMode = z.infer<typeof ReminderModeEnum>;
+
+export const ReminderPeriodEnum = z.enum(['day', 'week']);
+export type ReminderPeriod = z.infer<typeof ReminderPeriodEnum>;
+
+export const ReminderMetricTypeEnum = z.enum(['count', 'sum']);
+export type ReminderMetricType = z.infer<typeof ReminderMetricTypeEnum>;
+
+export const ReminderBlueprintSchema = z.object({
+  id: z.string().optional(),
+  librarySlug: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]*$/)
+    .optional()
+    .describe('可选：绑定的专题分类英文 slug；省略时作为挂在日常时间线上的通用日程提醒'),
+  title: z.string().min(1).max(60).describe('提醒规则名称，如 每日阅读打卡 或 Rust学习检查'),
+  isEnabled: z.boolean().optional().describe('是否启用该提醒规则（默认 true）'),
+  scheduleType: ReminderScheduleTypeEnum.optional().describe('触发频率：daily 每天，weekly 每周指定日（默认 daily）'),
+  weekdays: z
+    .array(z.number().int().min(1).max(7))
+    .optional()
+    .describe('weekly 模式下触发的星期列表（1=周一 … 7=周日）；daily 模式下留空数组或省略'),
+  timeHHmm: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .optional()
+    .describe('24 小时制本地触发时间，如 21:00（默认 21:00）'),
+  mode: ReminderModeEnum.optional().describe(
+    'local_habit 为零 Token 本地计数/求和打卡提醒；ai_prompt 为按自然语言条件调用 AI 分析提醒（默认 local_habit）'
+  ),
+  period: ReminderPeriodEnum.optional().describe('local_habit 统计周期：day 按天，week 按自然周（默认 day）'),
+  metricType: ReminderMetricTypeEnum.optional().describe('count 统计条数，sum 累加数值字段（默认 count）'),
+  metricFieldKey: z
+    .string()
+    .optional()
+    .describe('metricType=sum 时要累加的数值或金额字段 key，如 duration_min'),
+  dateFieldKey: z.string().optional().describe('可选：指定统计日期字段 key，省略则自动取首个日期字段'),
+  targetValue: z.number().positive().optional().describe('达标目标阈值，如 1 条或 30 分钟（默认 1）'),
+  checkPrompt: z
+    .string()
+    .max(400)
+    .optional()
+    .describe('mode=ai_prompt 时的自然语言检查与激励指令，如“今天没有学习 Rust 的话提醒我”'),
+  remindText: z
+    .string()
+    .max(140)
+    .optional()
+    .describe('默认提醒文案（也是锁屏本地通知文案），如“睡前翻几页书吧”'),
+});
+
+export type ReminderBlueprint = z.infer<typeof ReminderBlueprintSchema>;
