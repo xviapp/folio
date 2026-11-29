@@ -21,8 +21,8 @@ export const FIELD_TYPE_META: Record<FieldType, FieldTypeMeta> = {
   rating: { label: '评分', icon: 'star', category: 'common' },
   checkbox: { label: '开关', icon: 'toggle-right', category: 'common' },
   image: { label: '图片', icon: 'image', category: 'common' },
-  relation: { label: '跨表关联', icon: 'link-2', category: 'advanced' },
-  rollup: { label: '跨表汇总', icon: 'layers', category: 'advanced' },
+  relation: { label: '关联分类', icon: 'link-2', category: 'advanced' },
+  rollup: { label: '关联汇总', icon: 'layers', category: 'advanced' },
   formula: { label: '计算公式', icon: 'sliders', category: 'advanced' },
 };
 

@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useLocalSearchParams } from 'expo-router';
+import { type Href, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,11 +13,10 @@ import { EntryDetailInfoCard } from '@/components/entry-detail/EntryDetailInfoCa
 import { EntryHeroCard } from '@/components/entry-detail/EntryHeroCard';
 import { EntryTimelineBacklinksCard } from '@/components/entry-detail/EntryTimelineBacklinksCard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import { ImagePreviewModal } from '@/components/ui/ImagePreviewModal';
 import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
 import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useOmniModalActions, useRepository } from '@/context/omni-context';
+import { useRepository } from '@/context/omni-context';
 import type {
   BacklinkGroupSection,
   ChildLibrarySection,
@@ -43,7 +42,6 @@ export default function EntryDetailScreen() {
   const nav = useSafeNavigation();
   const insets = useSafeAreaInsets();
   const { repo, revision } = useRepository();
-  const { openOmniCapture } = useOmniModalActions();
 
   const entryIdStr = id ? String(id) : '';
   const requestedTab = tab ? String(tab) : '';
@@ -184,11 +182,6 @@ export default function EntryDetailScreen() {
 
   const { entry, library } = hydratedBundle;
 
-  const activeChildTab = detailTabs.find(
-    (t): t is Extract<DetailTabItem, { key: `child:${string}` }> =>
-      'section' in t && t.key === activeTabKey
-  );
-
   const tone = ToneMap[library.color] ?? ToneMap.teal;
   const baseFields = library.fields.filter(
     (f) => f.type !== 'relation' && f.type !== 'rollup' && f.type !== 'formula'
@@ -221,17 +214,6 @@ export default function EntryDetailScreen() {
     setSubModalOpen(true);
   };
 
-  const entryAiContext = {
-    entryId: entry.id,
-    title: entry.titleSummary,
-    librarySlug: library.slug,
-    libraryName: library.name,
-    libraryIcon: library.icon,
-    activeTab: activeTabKey,
-    activeChildSlug: activeChildTab?.section.childLibrary.slug,
-    activeChildName: activeChildTab?.section.childLibrary.name,
-  };
-
   const detailInfoNode = (
     <>
       <EntryDetailInfoCard
@@ -246,6 +228,7 @@ export default function EntryDetailScreen() {
           currentEntryId={entry.id}
           posts={timelinePosts}
           onOpenEntry={(targetId) => nav.push(`/entry/${targetId}`)}
+          onOpenTimeline={() => nav.navigate('/(tabs)' as Href)}
         />
       ) : null}
     </>
@@ -301,7 +284,10 @@ export default function EntryDetailScreen() {
       {!hasMultipleTabs ? (
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.container, { paddingBottom: 92 + insets.bottom }]}
+          contentContainerStyle={[
+            styles.container,
+            { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           <EntryHeroCard
@@ -402,7 +388,7 @@ export default function EntryDetailScreen() {
                 style={{ width: effectiveWidth }}
                 contentContainerStyle={[
                   styles.pagerPageContent,
-                  { paddingBottom: 92 + insets.bottom },
+                  { paddingBottom: Math.max(insets.bottom, 24) + 12 },
                 ]}
               >
                 {t.key === 'detail' ? detailInfoNode : null}
@@ -435,14 +421,6 @@ export default function EntryDetailScreen() {
           </Animated.ScrollView>
         </>
       )}
-
-      <FloatingAssistantButton
-        accessibilityLabel="针对当前记录使用随行助理"
-        backgroundColor={tone.solid}
-        bottomOffset={Math.max(insets.bottom, 16) + 8}
-        onPress={() => openOmniCapture(library.slug, 'text', entryAiContext, 'entry')}
-        onLongPress={() => openOmniCapture(library.slug, 'voice', entryAiContext, 'entry')}
-      />
 
       <DynamicEntryFormModal
         visible={editOpen}

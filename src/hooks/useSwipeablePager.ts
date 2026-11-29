@@ -200,7 +200,6 @@ export function useSwipeablePager({
     handlePagerLayout,
     handlePagerMomentumEnd,
     handleChipLayout,
-    scrollChipIntoView,
     onPagerScroll,
   };
 }

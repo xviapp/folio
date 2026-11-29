@@ -1,7 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   LayoutAnimation,
   Pressable,
   ScrollView,
@@ -24,16 +23,15 @@ export interface BasicSettingsTabProps {
   color: AccentTone;
   parentLibrarySlug: string;
   showOnHome: boolean;
+  autoSyncTimeline: boolean;
   parentCandidates: LibraryRecord[];
-  aiPrompt: string;
-  aiLoading: boolean;
-  onChangeAiPrompt: (text: string) => void;
-  onAiAssist: () => void;
+  onOpenAiArchitect?: () => void;
   onChangeName: (name: string) => void;
   onChangeIcon: (icon: string) => void;
   onChangeColor: (color: AccentTone) => void;
   onSelectParent: (slug: string) => void;
   onChangeShowOnHome: (show: boolean) => void;
+  onChangeAutoSyncTimeline: (sync: boolean) => void;
   onCreateSubLibrary?: (parentSlug: string) => void;
   onDeleteLibrary: () => void;
 }
@@ -46,16 +44,15 @@ export function BasicSettingsTab({
   color,
   parentLibrarySlug,
   showOnHome,
+  autoSyncTimeline,
   parentCandidates,
-  aiPrompt,
-  aiLoading,
-  onChangeAiPrompt,
-  onAiAssist,
+  onOpenAiArchitect,
   onChangeName,
   onChangeIcon,
   onChangeColor,
   onSelectParent,
   onChangeShowOnHome,
+  onChangeAutoSyncTimeline,
   onCreateSubLibrary,
   onDeleteLibrary,
 }: BasicSettingsTabProps) {
@@ -70,37 +67,22 @@ export function BasicSettingsTab({
       style={{ width }}
       contentContainerStyle={styles.scrollContent}
     >
-      {/* 一句话智能调整 */}
-      <View style={styles.aiBox}>
-        <View style={styles.aiTitleRow}>
-          <Feather name="message-circle" size={14} color={Palette.brand} />
-          <Text style={styles.aiBoxTitle}>一句话帮你调整</Text>
-        </View>
-        <View style={styles.aiInputRow}>
-          <TextInput
-            value={aiPrompt}
-            onChangeText={onChangeAiPrompt}
-            placeholder={
-              existingLibrary
-                ? '如：加一个报销状态选项，或关闭日历、新增「封面墙」画廊视图'
-                : '如：做一个咖啡豆记录本（带画廊和冲煮记录附属表）'
-            }
-            placeholderTextColor={Palette.inkMuted}
-            style={styles.aiInput}
-          />
-          <Pressable
-            disabled={aiLoading || !aiPrompt.trim()}
-            onPress={onAiAssist}
-            style={[styles.aiGoBtn, (aiLoading || !aiPrompt.trim()) && styles.btnDisabled]}
-          >
-            {aiLoading ? (
-              <ActivityIndicator size="small" color={Palette.inkInverse} />
-            ) : (
-              <Text style={styles.aiGoText}>生成</Text>
-            )}
-          </Pressable>
-        </View>
-      </View>
+      {/* 跳转到安全的 Diff 预览 AI 定制流 */}
+      {existingLibrary && onOpenAiArchitect ? (
+        <Pressable
+          onPress={onOpenAiArchitect}
+          style={({ pressed }) => [styles.aiLaunchBtn, pressed && styles.pressedSoft]}
+          accessibilityLabel="让 AI 协助调整此分类"
+        >
+          <View style={styles.aiLaunchLeft}>
+            <Text style={styles.aiLaunchTitle}>✨ 让 AI 协助调整此分类</Text>
+            <Text style={styles.aiLaunchSub}>
+              用自然语言增改字段、视图或统计，应用前可预览变更对比
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={16} color={Palette.brand} />
+        </Pressable>
+      ) : null}
 
       {/* 名称与样式 */}
       <Text style={styles.sectionTitle}>名称与样式</Text>
@@ -115,14 +97,14 @@ export function BasicSettingsTab({
             emojiPickerOpen && styles.emojiTriggerBtnOpen,
             pressed && { opacity: 0.78 },
           ]}
-          accessibilityLabel="选择记录本图标"
+          accessibilityLabel="选择分类图标"
         >
           <Text style={styles.emojiTriggerText}>{icon || '📒'}</Text>
         </Pressable>
         <TextInput
           value={name}
           onChangeText={onChangeName}
-          placeholder="记录本名称（如 阅读记录）"
+          placeholder="分类名称（如 阅读记录）"
           placeholderTextColor={Palette.inkMuted}
           style={[styles.input, { flex: 1 }]}
         />
@@ -183,10 +165,27 @@ export function BasicSettingsTab({
         })}
       </View>
 
-      {/* 归属与专题页显示 */}
+      {/* 日常同步设置 */}
+      <View style={styles.optionBox}>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.switchTitle}>手动录入自动同步到日常</Text>
+            <Text style={styles.switchDesc}>
+              在专题页或详情页直接新增记录时，自动同步生成一条日常动态
+            </Text>
+          </View>
+          <Switch
+            value={autoSyncTimeline}
+            onValueChange={onChangeAutoSyncTimeline}
+            trackColor={{ false: Palette.borderStrong, true: tone.solid }}
+          />
+        </View>
+      </View>
+
+      {/* 归属与层级 */}
       {parentCandidates.length > 0 ? (
-        <View style={styles.hierarchyBox}>
-          <Text style={styles.sectionTitle}>归属与专题页显示</Text>
+        <View style={styles.optionBox}>
+          <Text style={styles.sectionTitle}>归属与层级</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={styles.typeChipsRow}>
               <Pressable
@@ -199,7 +198,7 @@ export function BasicSettingsTab({
                     !parentLibrarySlug && styles.typeChipTextActive,
                   ]}
                 >
-                  独立主记录本
+                  独立主分类
                 </Text>
               </Pressable>
               {parentCandidates.map((cand) => {
@@ -211,7 +210,8 @@ export function BasicSettingsTab({
                     style={[styles.typeChip, active && styles.typeChipActive]}
                   >
                     <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
-                      附属：{cand.icon} {cand.name}
+                      归属：{cand.icon} {cand.name}
+                      {!cand.isEnabled ? '（已停用）' : ''}
                     </Text>
                   </Pressable>
                 );
@@ -219,21 +219,21 @@ export function BasicSettingsTab({
             </View>
           </ScrollView>
 
-          <View style={styles.homeSwitchRow}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.homeSwitchTitle}>在「专题」页独立显示卡片</Text>
-              <Text style={styles.homeSwitchDesc}>
-                {parentLibrarySlug
-                  ? '关闭后将收纳进主记录本内部切换栏与记录详情时间轴中'
-                  : '关闭后可从全局搜索查看，不在「专题」页网格展示'}
-              </Text>
+          {parentLibrarySlug ? (
+            <View style={[styles.switchRow, styles.switchRowDivider]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.switchTitle}>在「专题」页独立显示卡片</Text>
+                <Text style={styles.switchDesc}>
+                  关闭后将收纳进主分类内部切换栏与记录详情时间轴中
+                </Text>
+              </View>
+              <Switch
+                value={showOnHome}
+                onValueChange={onChangeShowOnHome}
+                trackColor={{ false: Palette.borderStrong, true: tone.solid }}
+              />
             </View>
-            <Switch
-              value={showOnHome}
-              onValueChange={onChangeShowOnHome}
-              trackColor={{ false: Palette.borderStrong, true: tone.solid }}
-            />
-          </View>
+          ) : null}
 
           {existingLibrary && !parentLibrarySlug && onCreateSubLibrary ? (
             <Pressable
@@ -242,17 +242,17 @@ export function BasicSettingsTab({
             >
               <Feather name="corner-down-right" size={14} color={Palette.brand} />
               <Text style={styles.spawnSubText}>
-                为「{existingLibrary.name}」新建附属子记录本（如阅读记录 / 跟进流水）
+                为「{existingLibrary.name}」新建子分类（如阅读记录 / 跟进流水）
               </Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
 
-      {/* 删除整个记录本 */}
+      {/* 删除分类 */}
       {existingLibrary ? (
         <View style={styles.dangerBox}>
-          <Text style={styles.dangerTitle}>删除记录本</Text>
+          <Text style={styles.dangerTitle}>删除分类</Text>
           <Text style={styles.dangerHint}>
             将删除「{existingLibrary.name}」及里面的全部 {existingLibrary.entryCount}{' '}
             条记录。删除前会自动留存一份备份，可在「设置 → 最近操作记录」里随时撤销。
@@ -270,7 +270,7 @@ export function BasicSettingsTab({
           ) : (
             <Pressable onPress={() => setConfirmDelete(true)} style={styles.dangerTriggerBtn}>
               <Feather name="trash-2" size={14} color={Palette.danger} />
-              <Text style={styles.dangerTriggerText}>删除整个记录本</Text>
+              <Text style={styles.dangerTriggerText}>删除此分类</Text>
             </Pressable>
           )}
         </View>
@@ -285,55 +285,38 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 12,
   },
-  aiBox: {
-    backgroundColor: Palette.brandSoft,
-    padding: 14,
-    borderRadius: 14,
-    gap: 8,
-  },
-  aiTitleRow: {
+  aiLaunchBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: Palette.brandSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
   },
-  aiBoxTitle: {
-    fontSize: 13,
+  aiLaunchLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  aiLaunchTitle: {
+    fontSize: 14,
     fontWeight: '700',
     color: Palette.brand,
   },
-  aiInputRow: {
-    flexDirection: 'row',
-    gap: 8,
+  aiLaunchSub: {
+    fontSize: 11,
+    color: Palette.inkSecondary,
+    lineHeight: 16,
   },
-  aiInput: {
-    flex: 1,
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-    color: Palette.inkPrimary,
-  },
-  aiGoBtn: {
-    backgroundColor: Palette.brand,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aiGoText: {
-    color: Palette.inkInverse,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  btnDisabled: {
-    opacity: 0.45,
+  pressedSoft: {
+    opacity: 0.78,
   },
   sectionTitle: {
     fontSize: 14,
     fontWeight: '800',
     color: Palette.inkPrimary,
-    marginTop: 4,
+    marginTop: 2,
   },
   rowGap: {
     flexDirection: 'row',
@@ -435,7 +418,7 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: Palette.inkPrimary,
   },
-  hierarchyBox: {
+  optionBox: {
     backgroundColor: Palette.bgCanvas,
     borderRadius: 14,
     padding: 12,
@@ -469,21 +452,23 @@ const styles = StyleSheet.create({
   typeChipTextActive: {
     color: Palette.inkInverse,
   },
-  homeSwitchRow: {
+  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingTop: 8,
+  },
+  switchRowDivider: {
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: Palette.borderHairline,
   },
-  homeSwitchTitle: {
+  switchTitle: {
     fontSize: 13,
     fontWeight: '700',
     color: Palette.inkPrimary,
   },
-  homeSwitchDesc: {
+  switchDesc: {
     fontSize: 11,
     color: Palette.inkMuted,
     lineHeight: 16,

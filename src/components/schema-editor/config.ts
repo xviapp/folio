@@ -26,6 +26,7 @@ export interface SchemaDraftState {
   description: string;
   parentLibrarySlug: string;
   showOnHome: boolean;
+  autoSyncTimeline: boolean;
   fields: FieldDef[];
   titleFieldKey: string;
   subtitleFieldKey: string;
@@ -46,7 +47,7 @@ function cloneRecord(obj?: Record<string, unknown>): Record<string, unknown> | u
 }
 
 /**
- * 从已有记录本或默认预设构造编辑器草稿，完整保留各视图的 ID 与既有配置。
+ * 从已有分类或默认预设构造编辑器草稿，完整保留各视图的 ID 与既有配置。
  */
 export function buildInitialSchemaDraft(
   libraries: readonly LibraryRecord[],
@@ -61,7 +62,8 @@ export function buildInitialSchemaDraft(
       color: existingLibrary.color,
       description: existingLibrary.description,
       parentLibrarySlug: existingLibrary.parentLibrarySlug ?? '',
-      showOnHome: existingLibrary.showOnHome,
+      showOnHome: existingLibrary.parentLibrarySlug ? existingLibrary.showOnHome : true,
+      autoSyncTimeline: existingLibrary.autoSyncTimeline,
       fields: existingLibrary.fields.map((f) => ({ ...f })),
       titleFieldKey: existingLibrary.views.card.titleFieldKey || existingLibrary.fields[0]?.key || '',
       subtitleFieldKey: existingLibrary.views.card.subtitleFieldKey ?? '',
@@ -107,6 +109,7 @@ export function buildInitialSchemaDraft(
       color: presetParent.color,
       parentLibrarySlug: presetParent.slug,
       showOnHome: false,
+      autoSyncTimeline: true,
       fields: [
         {
           key: `parent_${presetParent.slug}`.slice(0, 28),
@@ -143,6 +146,7 @@ export function buildInitialSchemaDraft(
     color: 'teal',
     parentLibrarySlug: '',
     showOnHome: true,
+    autoSyncTimeline: true,
     fields: [
       { key: 'title', label: '名称标题', type: 'text', required: true },
       {
@@ -180,7 +184,7 @@ export function buildSchemaSavePayload(
     throw new Error('英文标识（slug）必须以小写字母开头，仅含字母、数字与下划线');
   }
   if (!draft.name.trim()) {
-    throw new Error('请先在「基础」页填写记录本名称');
+    throw new Error('请先在「基础」页填写分类名称');
   }
   if (draft.fields.length === 0) {
     throw new Error('至少需要保留 1 个字段');
@@ -496,17 +500,20 @@ export function buildSchemaSavePayload(
       })()
     : undefined;
 
+  const resolvedParentSlug =
+    draft.parentLibrarySlug && draft.parentLibrarySlug !== cleanSlug
+      ? draft.parentLibrarySlug
+      : undefined;
+
   const blueprint: LibraryBlueprint = {
     slug: cleanSlug,
     name: draft.name.trim(),
     description: draft.description.trim(),
     icon: draft.icon.trim() || '📦',
     color: draft.color,
-    parentLibrarySlug:
-      draft.parentLibrarySlug && draft.parentLibrarySlug !== cleanSlug
-        ? draft.parentLibrarySlug
-        : undefined,
-    showOnHome: draft.showOnHome,
+    parentLibrarySlug: resolvedParentSlug,
+    showOnHome: resolvedParentSlug ? draft.showOnHome : true,
+    autoSyncTimeline: draft.autoSyncTimeline,
     fields: draft.fields,
     views: {
       card: resolvedBundleCard,

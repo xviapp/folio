@@ -79,6 +79,14 @@ export function ChildTimelineSection({
   const badgeField = childLibrary.views.card.rightBadgeFieldKey
     ? fieldMap.get(childLibrary.views.card.rightBadgeFieldKey)
     : undefined;
+  const firstMetricLabel = useMemo(
+    () =>
+      childLibrary.fields.find(
+        (f) => f.type === 'number' || f.type === 'currency' || f.type === 'rating'
+      )?.label,
+    [childLibrary.fields]
+  );
+  const hasQuickContent = Boolean(draftText.trim() || draftImg);
 
   const handlePickQuickImage = async () => {
     try {
@@ -98,7 +106,6 @@ export function ChildTimelineSection({
     const imgVal = draftImg;
 
     if (!textVal && !imgVal) {
-      onOpenFullModal(childLibrary, relationFieldKey);
       return;
     }
 
@@ -173,7 +180,9 @@ export function ChildTimelineSection({
               multiline
               placeholder={
                 quickTextField.placeholder ||
-                `随手记一段${childLibrary.name}、书摘或想法...`
+                (quickTextField.label
+                  ? `记下${quickTextField.label}、要点或随感...`
+                  : `记下${childLibrary.name}要点或随感...`)
               }
               placeholderTextColor={Palette.inkMuted}
               style={styles.quickInput}
@@ -206,17 +215,16 @@ export function ChildTimelineSection({
             )}
 
             <Pressable
+              disabled={!hasQuickContent}
               onPress={handleQuickAdd}
               style={[
                 styles.quickSubmitBtn,
                 { backgroundColor: subTone.solid },
-                !draftText.trim() && !draftImg && { opacity: 0.72 },
+                !hasQuickContent && styles.quickSubmitBtnDisabled,
               ]}
             >
               <Feather name="check" size={13} color={Palette.inkInverse} />
-              <Text style={styles.quickSubmitText}>
-                {draftText.trim() || draftImg ? '极速记一笔' : '填写进度'}
-              </Text>
+              <Text style={styles.quickSubmitText}>快捷记录</Text>
             </Pressable>
           </View>
         </View>
@@ -226,7 +234,9 @@ export function ChildTimelineSection({
 
       {subEntries.length === 0 ? (
         <Text style={styles.mutedText}>
-          还没有{childLibrary.name}，可在上方随手摘抄一句，或点右上角记录进度指标
+          {quickTextField || quickImageField
+            ? `还没有${childLibrary.name}，可在上方快速记下${quickTextField?.label ?? '要点'}，或点右上角「记完整记录」${firstMetricLabel ? `补充${firstMetricLabel}等字段` : '填写完整信息'}`
+            : `还没有${childLibrary.name}，点右上角「记完整记录」开始添加`}
         </Text>
       ) : (
         <View style={styles.timelineList}>
@@ -451,6 +461,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
+  },
+  quickSubmitBtnDisabled: {
+    opacity: 0.38,
   },
   quickSubmitText: {
     fontSize: 12,

@@ -1,28 +1,21 @@
 import Feather from '@expo/vector-icons/Feather';
+import type { Href } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
-import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useOmniModalActions, useRepository } from '@/context/omni-context';
+import { useRepository } from '@/context/omni-context';
 import type { LibraryRecord } from '@/db/models';
 import { formatShortRelativeTime } from '@/engine/date';
 import { useSafeNavigation } from '@/utils/navigation';
 
 export default function TopicsScreen() {
   const nav = useSafeNavigation();
-  const { repo, libraries, revision, hasApiKey, persistWarning, dismissPersistWarning } =
-    useRepository();
-  const { openOmniCapture } = useOmniModalActions();
+  const { repo, libraries, revision, persistWarning, dismissPersistWarning } = useRepository();
 
   const [globalSearch, setGlobalSearch] = useState('');
 
   const enabledLibraries = useMemo(() => libraries.filter((l) => l.isEnabled), [libraries]);
-
-  const enabledLibIdSet = useMemo(
-    () => new Set(enabledLibraries.map((l) => l.id)),
-    [enabledLibraries]
-  );
 
   const visibleTopics = useMemo(
     () => enabledLibraries.filter((l) => l.showOnHome),
@@ -51,14 +44,6 @@ export default function TopicsScreen() {
     return repo.searchEntrySummaries(globalSearch, 30);
   }, [repo, revision, globalSearch]);
 
-  const recentHits = useMemo(() => {
-    if (!repo || revision < 0) return [];
-    return repo
-      .listRecentEntrySummaries(18)
-      .filter((hit) => enabledLibIdSet.has(hit.libraryId))
-      .slice(0, 6);
-  }, [repo, revision, enabledLibIdSet]);
-
   const latestByLib = useMemo(() => {
     if (!repo || revision < 0) return new Map<string, { title: string; updatedAt: number }>();
     return repo.listLatestEntryByLibrary();
@@ -69,20 +54,6 @@ export default function TopicsScreen() {
       <TabPageHeader
         title="专题"
         subtitle={`${visibleTopics.length} 个日常分类 · 共 ${totalEntryCount} 条记录`}
-        right={
-          !hasApiKey ? (
-            <Pressable
-              onPress={() => nav.navigate('/(tabs)/settings')}
-              style={({ pressed }) => [
-                styles.keyStatusPill,
-                pressed && { opacity: 0.75, transform: [{ scale: 0.96 }] },
-              ]}
-            >
-              <View style={styles.statusDot} />
-              <Text style={styles.keyStatusText}>连接助手</Text>
-            </Pressable>
-          ) : undefined
-        }
       />
 
       <ScrollView
@@ -100,7 +71,7 @@ export default function TopicsScreen() {
           </View>
         ) : null}
 
-        {/* 全局搜索 */}
+        {/* 跨专题搜索 */}
         <View style={styles.searchBar}>
           <Feather name="search" size={16} color={Palette.inkMuted} />
           <TextInput
@@ -147,32 +118,6 @@ export default function TopicsScreen() {
               ))
             )}
           </View>
-        ) : recentHits.length > 0 ? (
-          <View style={styles.recentSection}>
-            <Text style={styles.recentLabel}>最近更新</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.recentStrip}
-            >
-              {recentHits.map((hit) => (
-                <Pressable
-                  key={hit.id}
-                  onPress={() => nav.push(`/entry/${hit.id}`)}
-                  style={({ pressed }) => [
-                    styles.recentPill,
-                    pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
-                  ]}
-                >
-                  <Text style={styles.recentEmoji}>{hit.libraryIcon}</Text>
-                  <Text style={styles.recentTitle} numberOfLines={1}>
-                    {hit.title}
-                  </Text>
-                  <Text style={styles.recentTime}>{formatShortRelativeTime(hit.updatedAt)}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
         ) : null}
 
         {/* 专题网格 */}
@@ -187,16 +132,16 @@ export default function TopicsScreen() {
             </View>
             <Text style={styles.emptyTitle}>暂未开启任何专题分类</Text>
             <Text style={styles.emptyDesc}>
-              可在「设置」中开启更多分类或自定义结构
+              可前往开启日常分类、启用扩展模板或自定义结构
             </Text>
             <Pressable
-              onPress={() => nav.navigate('/(tabs)/settings')}
+              onPress={() => nav.push('/settings/categories' as Href)}
               style={({ pressed }) => [
                 styles.emptyCtaBtn,
                 pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
               ]}
             >
-              <Text style={styles.emptyCtaText}>前往设置</Text>
+              <Text style={styles.emptyCtaText}>管理分类与扩展模板 →</Text>
             </Pressable>
           </View>
         ) : (
@@ -271,25 +216,15 @@ export default function TopicsScreen() {
             </View>
 
             <Pressable
-              onPress={() => nav.navigate('/(tabs)/settings')}
+              onPress={() => nav.push('/settings/categories' as Href)}
               style={({ pressed }) => [styles.settingsFooterLink, pressed && { opacity: 0.68 }]}
             >
-              <Feather name="settings" size={13} color={Palette.inkMuted} />
-              <Text style={styles.settingsFooterText}>
-                可在「设置」中开启更多分类或自定义结构
-              </Text>
-              <Feather name="chevron-right" size={13} color={Palette.inkMuted} />
+              <Feather name="layers" size={13} color={Palette.inkMuted} />
+              <Text style={styles.settingsFooterText}>管理分类与扩展模板 →</Text>
             </Pressable>
           </>
         )}
       </ScrollView>
-
-      <FloatingAssistantButton
-        id="btn-open-omni-bar"
-        accessibilityLabel="随手说与智能助手"
-        onPress={() => openOmniCapture(undefined, 'text', undefined, 'home')}
-        onLongPress={() => openOmniCapture(undefined, 'voice', undefined, 'home')}
-      />
     </View>
   );
 }
@@ -308,7 +243,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 18,
     paddingTop: 4,
-    paddingBottom: 96,
+    paddingBottom: 32,
     gap: 16,
   },
   warnBanner: {
@@ -326,29 +261,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Palette.danger,
     lineHeight: 17,
-  },
-  keyStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    height: 36,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Palette.warning,
-  },
-  keyStatusText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
   },
   searchBar: {
     flexDirection: 'row',
@@ -392,46 +304,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Palette.inkMuted,
     fontWeight: '500',
-  },
-  recentSection: {
-    gap: 8,
-  },
-  recentLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-    marginLeft: 2,
-  },
-  recentStrip: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingRight: 8,
-  },
-  recentPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    maxWidth: 210,
-  },
-  recentEmoji: {
-    fontSize: 14,
-  },
-  recentTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-    flexShrink: 1,
-  },
-  recentTime: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
   },
   latestPreviewWrap: {
     gap: 2,
@@ -585,13 +457,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 6,
     paddingVertical: 10,
     marginTop: 2,
   },
   settingsFooterText: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
     color: Palette.inkMuted,
   },
 });

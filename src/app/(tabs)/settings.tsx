@@ -84,17 +84,19 @@ export default function SettingsScreen() {
     () => (!repo || revision < 0 ? [] : repo.listSnapshots()),
     [repo, revision]
   );
-  const enabledCount = useMemo(
-    () => libraries.filter((l) => l.isEnabled).length,
-    [libraries]
+  const enabledLibraries = useMemo(() => libraries.filter((l) => l.isEnabled), [libraries]);
+  const enabledCount = enabledLibraries.length;
+  const availableExtCount = useMemo(
+    () => (!repo || revision < 0 ? 0 : repo.listAvailableExtensionTemplates().length),
+    [repo, revision]
   );
   const timelinePostCount = useMemo(
-    () => (!repo || revision < 0 ? 0 : repo.listTimelinePosts({ limit: 5000 }).length),
+    () => (!repo || revision < 0 ? 0 : repo.getTimelineSummaryStats().totalCount),
     [repo, revision]
   );
   const totalEntryCount = useMemo(
-    () => libraries.reduce((sum, l) => sum + l.entryCount, 0),
-    [libraries]
+    () => enabledLibraries.reduce((sum, l) => sum + l.entryCount, 0),
+    [enabledLibraries]
   );
   const visibleSnapshots = showAllSnapshots ? snapshots : snapshots.slice(0, 3);
 
@@ -190,7 +192,7 @@ export default function SettingsScreen() {
       cleanupOrphanedImages(repo.collectReferencedImagePaths());
       setFeedback({
         type: 'ok',
-        text: `已恢复 ${parsed.libraries.length} 个分类、${parsed.entries.length} 条记录`,
+        text: `已恢复 ${parsed.libraries.length} 个分类、${parsed.entries.length} 条记录、${parsed.timelinePosts.length} 条日常动态`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -270,10 +272,6 @@ export default function SettingsScreen() {
               <Text style={styles.summaryLabel}>专题记录</Text>
             </View>
           </View>
-          <View style={styles.localFootRow}>
-            <Feather name="shield" size={12} color={Palette.brand} />
-            <Text style={styles.localFootText}>全部数据均安全保存在你的手机本地，离线可用</Text>
-          </View>
         </View>
 
         {/* 2. 日常记录与结构 */}
@@ -282,16 +280,16 @@ export default function SettingsScreen() {
           <Pressable
             onPress={() => nav.push('/settings/categories' as Href)}
             style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.78 }]}
-            accessibilityLabel="记录分类与结构管理"
+            accessibilityLabel="分类与扩展模板管理"
           >
             <View style={[styles.rowIconWrap, { backgroundColor: Palette.brandSoft }]}>
               <Feather name="layers" size={16} color={Palette.brand} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.rowTitle}>记录分类与结构管理</Text>
+              <Text style={styles.rowTitle}>分类与扩展模板</Text>
               <Text style={styles.rowSub}>
-                开关内置模板、调整数据表字段与视图、或用 AI 定制新分类（已启用 {enabledCount} / 共{' '}
-                {libraries.length} 项）
+                管理分类、扩展模板与字段视图（已启用 {enabledCount} 项
+                {availableExtCount > 0 ? ` · ${availableExtCount} 个扩展模板可启用` : ''}）
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color={Palette.inkMuted} />
@@ -341,7 +339,7 @@ export default function SettingsScreen() {
               </View>
               <Text style={styles.rowSub}>
                 {hasApiKey
-                  ? `${EFFORT_LABELS[effort]}模式 · ${enableWebEnrich ? '已开联网补充' : '仅本地解析'}`
+                  ? `定制深度：${EFFORT_LABELS[effort]} · ${enableWebEnrich ? '已开联网补充' : '关闭联网补充'}`
                   : '填入 API Key 开启日常自动整理、识图与定制'}
               </Text>
             </View>
@@ -374,7 +372,10 @@ export default function SettingsScreen() {
                 </Pressable>
               </View>
 
-              <Text style={styles.label}>回答模式</Text>
+              <View style={{ gap: 2 }}>
+                <Text style={styles.label}>AI 定制思考深度</Text>
+                <Text style={styles.rowSub}>用于分类结构设计与字段视图定制时的推理深度</Text>
+              </View>
               <View style={styles.effortRow}>
                 {(['low', 'high', 'max'] as ReasoningEffort[]).map((lv) => {
                   const active = effort === lv;
@@ -394,8 +395,10 @@ export default function SettingsScreen() {
 
               <View style={styles.switchRow}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.switchTitle}>自动读取链接与联网补充</Text>
-                  <Text style={styles.rowSub}>粘贴网址或开启联网时自动补充简介信息</Text>
+                  <Text style={styles.switchTitle}>联网补充</Text>
+                  <Text style={styles.rowSub}>
+                    开启后，在日常自动整理中遇到链接或需要补全资料时联网查询
+                  </Text>
                 </View>
                 <Switch
                   value={enableWebEnrich}
@@ -559,7 +562,7 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.versionFoot}>拾录 Folio v1.0 · 纯本地离线日常记录</Text>
+        <Text style={styles.versionFoot}>拾录 Folio v2.0 · 纯本地离线日常记录</Text>
       </ScrollView>
 
       <ConfirmDialog
@@ -607,7 +610,6 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: Palette.borderHairline,
-    gap: 14,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -633,19 +635,6 @@ const styles = StyleSheet.create({
     width: 1,
     height: 28,
     backgroundColor: Palette.borderHairline,
-  },
-  localFootRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  localFootText: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
   },
   groupHeading: {
     fontSize: 12,
