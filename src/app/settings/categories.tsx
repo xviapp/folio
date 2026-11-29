@@ -415,7 +415,7 @@ export default function SettingsCategoriesScreen() {
         <View style={styles.actionCard}>
           <View style={styles.actionRow}>
             <Pressable
-              onPress={() => openOmniCapture(undefined, 'text', undefined, 'settings')}
+              onPress={() => openOmniCapture(undefined, 'text', 'settings')}
               style={({ pressed }) => [styles.aiPrimaryBtn, pressed && styles.pressedScale]}
               accessibilityLabel="AI 定制分类"
             >

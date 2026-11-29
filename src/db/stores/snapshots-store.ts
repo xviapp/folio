@@ -584,23 +584,6 @@ export class SnapshotsStore {
 
     const payload = JSON.parse(row.snapshot_json) as SnapshotPayload;
 
-    if (payload.kind === 'entries_created') {
-      const placeholders = payload.entryIds.map(() => '?').join(', ');
-      const cntRow =
-        payload.entryIds.length > 0
-          ? this.driver.getFirstSync<{ cnt: number }>(
-              `SELECT COUNT(*) AS cnt FROM entries WHERE id IN (${placeholders})`,
-              payload.entryIds
-            )
-          : { cnt: 0 };
-      const count = Number(cntRow?.cnt ?? 0);
-      return {
-        summary: row.action_summary,
-        affectedEntriesCount: count,
-        warningText: `将删除本次添加的 ${count} 条记录，不影响其他数据。`,
-      };
-    }
-
     if (payload.kind === 'entry_deleted') {
       return {
         summary: row.action_summary,
@@ -1245,12 +1228,7 @@ export class SnapshotsStore {
 
     const payload = JSON.parse(row.snapshot_json) as SnapshotPayload;
 
-    if (payload.kind === 'entries_created') {
-      this.entries.detachReferencesToEntriesInternal(payload.entryIds);
-      for (const entryId of payload.entryIds) {
-        this.driver.runSync('DELETE FROM entries WHERE id = ?', [entryId]);
-      }
-    } else if (payload.kind === 'entry_deleted') {
+    if (payload.kind === 'entry_deleted') {
       const e = payload.entry;
       const libExists = this.driver.getFirstSync<{ id: string }>(
         'SELECT id FROM libraries WHERE id = ?',

@@ -952,21 +952,24 @@ describe('5. organizePendingTimelinePosts batch flow & foreground de-architect c
     const billsLib = repo.getLibraryBySlug('daily_bills')!;
     const legacyCaptureWords = /(随手说|全能管家|随行助理|记一笔)/;
 
-    const nonSettingsScenes = ['stats', 'home', 'library', 'entry'] as const;
-    for (const scene of nonSettingsScenes) {
-      assert.equal(resolveRoleForScene(scene), 'analyst');
-      const header = getSceneHeaderConfig(scene);
-      assert.equal(header.roleBadge, '数据分析师');
-      assert.doesNotMatch(header.title, legacyCaptureWords);
-      assert.doesNotMatch(getSceneInputPlaceholder({ scene }), legacyCaptureWords);
+    assert.equal(resolveRoleForScene('stats'), 'analyst');
+    const statsHeader = getSceneHeaderConfig('stats');
+    assert.equal(statsHeader.roleBadge, '数据分析师');
+    assert.doesNotMatch(statsHeader.title, legacyCaptureWords);
+    assert.equal(getSceneHeaderConfig('stats', billsLib).title, `问数据 · ${billsLib.name}`);
+    assert.doesNotMatch(getSceneInputPlaceholder({ scene: 'stats' }), legacyCaptureWords);
+    assert.match(getSceneInputPlaceholder({ scene: 'stats', targetLib: billsLib }), /消费记录/);
 
-      const examples = buildContextualExamples({ scene });
-      assert.ok(examples.length >= 3);
-      for (const ex of examples) {
-        assert.doesNotMatch(ex.tag, legacyCaptureWords);
-        assert.doesNotMatch(ex.text, legacyCaptureWords);
-      }
+    const statsExamples = buildContextualExamples({ scene: 'stats' });
+    assert.ok(statsExamples.length >= 3);
+    for (const ex of statsExamples) {
+      assert.doesNotMatch(ex.tag, legacyCaptureWords);
+      assert.doesNotMatch(ex.text, legacyCaptureWords);
     }
+
+    const targetedStatsExamples = buildContextualExamples({ scene: 'stats', targetLib: billsLib });
+    assert.ok(targetedStatsExamples.length >= 2);
+    assert.ok(targetedStatsExamples.every((ex) => ex.text.includes(billsLib.name)));
 
     assert.equal(getPrimarySendLabel('analyst'), '开始分析');
     assert.equal(getRoleSafetyHint('analyst'), '仅只读查询本地记录，不会改动数据');

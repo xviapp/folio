@@ -292,10 +292,6 @@ export interface DetachedSourceRecord {
 
 export type SnapshotPayload =
   | {
-      kind: 'entries_created';
-      entryIds: string[];
-    }
-  | {
       kind: 'entry_deleted';
       entry: Record<string, unknown>;
       detachedSources?: DetachedSourceRecord[];

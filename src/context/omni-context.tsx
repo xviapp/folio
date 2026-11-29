@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { AssistantScene, CaptureEntryContext } from '@/ai/agents';
+import type { AssistantScene } from '@/ai/agents';
 import { getDeepSeekApiKey } from '@/ai/settings-store';
 import { getPlatformSqlDriver } from '@/db/driver';
 import type { LibraryRecord } from '@/db/models';
@@ -61,7 +61,6 @@ export interface OmniModalActionsValue {
   openOmniCapture: (
     targetSlug?: string,
     initialAction?: OmniLaunchAction,
-    entryContext?: CaptureEntryContext,
     scene?: AssistantScene
   ) => void;
   closeOmniCapture: () => void;
@@ -423,14 +422,11 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
     (
       targetSlug?: string,
       initialAction: OmniLaunchAction = 'text',
-      entryContext?: CaptureEntryContext,
-      scene?: AssistantScene
+      scene: AssistantScene = 'stats'
     ) => {
-      void entryContext;
-      const resolvedScene: AssistantScene = scene ?? 'stats';
       setModalState({
         omniModalVisible: true,
-        omniScene: resolvedScene,
+        omniScene: scene,
         omniTargetSlug: targetSlug,
         omniInitialAction: initialAction,
       });

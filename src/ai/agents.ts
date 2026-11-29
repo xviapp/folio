@@ -26,18 +26,7 @@ import {
 } from './schemas';
 import { getAiPreferences } from './settings-store';
 
-export type AssistantScene = 'home' | 'stats' | 'library' | 'entry' | 'settings';
-
-export interface CaptureEntryContext {
-  entryId: string;
-  title: string;
-  librarySlug: string;
-  libraryName: string;
-  libraryIcon: string;
-  activeTab?: string;
-  activeChildSlug?: string;
-  activeChildName?: string;
-}
+export type AssistantScene = 'stats' | 'settings';
 
 /**
  * 1. AI 建筑师（Architect Agent，仅在设置页分类定制入口使用）
@@ -231,7 +220,6 @@ export async function runAnalystAgent(
   onProgress?: (msg: string) => void,
   context?: {
     targetLibrarySlug?: string;
-    entryContext?: CaptureEntryContext;
     signal?: AbortSignal;
     /** 可注入自定义工具推理循环（供单测确定性验证） */
     toolLoopRunner?: typeof runDeepSeekToolLoop;
@@ -248,12 +236,7 @@ export async function runAnalystAgent(
   const systemPrompt = buildAnalystSystemPrompt(answerSchemaSpec);
 
   let focusContext = '';
-  if (context?.entryContext) {
-    const entryLib = repo.getLibraryBySlug(context.entryContext.librarySlug);
-    if (!entryLib || entryLib.isEnabled) {
-      focusContext = `\n\n[当前详情页聚焦记录]：用户正查看「${context.entryContext.libraryIcon} ${context.entryContext.libraryName}」(逻辑视图 \`v_${context.entryContext.librarySlug}\`) 中的单条记录「${context.entryContext.title}」(entry_id = '${context.entryContext.entryId}')。若用户提问未指明范围，请优先围绕该 entry_id 及其在 \`entry_relations\` 与 \`timeline_entry_links\` 中关联的记录进行分析。`;
-    }
-  } else if (context?.targetLibrarySlug) {
+  if (context?.targetLibrarySlug) {
     const lib = repo.getLibraryBySlug(context.targetLibrarySlug);
     if (lib && lib.isEnabled) {
       const childLibs = repo.listChildLibraries(context.targetLibrarySlug, { enabledOnly: true });

@@ -156,9 +156,20 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       assert.equal(missingRes.missingDraftId, bookA.draftId);
     }
 
+    const postId = repo.createTimelinePost({
+      rawInput: '读测试书并记录阅读进度',
+      occurredDate: '2026-11-25',
+      status: 'pending',
+    });
+
     // 直接落盘应抛出明确异常且原子回滚，不写入书 B 也不错绑阅读记录
     assert.throws(
-      () => repo.commitOmniDrafts(nextDrafts, '尝试提交失效关联'),
+      () =>
+        repo.applyTimelineOrganization(postId, {
+          narrative: '尝试提交失效关联',
+          drafts: nextDrafts,
+          snapshotNote: '尝试提交失效关联',
+        }),
       /已被删除|重新选择/
     );
     assert.equal(repo.listHydratedEntries('books').length, booksCountBefore);
@@ -178,7 +189,11 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       true
     );
 
-    const createdIds = repo.commitOmniDrafts(fixedDrafts, '改选书 B 后保存');
+    const { createdEntryIds: createdIds } = repo.applyTimelineOrganization(postId, {
+      narrative: '改选书 B 后保存',
+      drafts: fixedDrafts,
+      snapshotNote: '改选书 B 后保存',
+    });
     assert.equal(createdIds.length, 2);
     const savedLog = repo.getHydratedEntryById(createdIds[1]);
     assert.equal(savedLog?.entry.forwardLinks.book?.[0]?.id, createdIds[0]);
@@ -226,7 +241,15 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     if (!crossRes.ok) {
       assert.equal(crossRes.reason, 'library_mismatch');
     }
-    assert.throws(() => repo.commitOmniDrafts(crossBatch), /不匹配的分类草稿/);
+    const postId = repo.createTimelinePost({
+      rawInput: '买书和阅读测试',
+      occurredDate: '2026-11-25',
+      status: 'pending',
+    });
+    assert.throws(
+      () => repo.applyTimelineOrganization(postId, { narrative: '跨库引用测试', drafts: crossBatch }),
+      /不匹配的分类草稿/
+    );
     assert.equal(repo.listHydratedEntries('daily_bills').length, billsCountBefore);
     assert.equal(repo.listHydratedEntries('reading_logs').length, logsCountBefore);
 
@@ -254,7 +277,11 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     if (!malformedRes.ok) {
       assert.equal(malformedRes.reason, 'malformed');
     }
-    assert.throws(() => repo.commitOmniDrafts(malformedBatch), /无效的草稿引用/);
+    assert.throws(
+      () =>
+        repo.applyTimelineOrganization(postId, { narrative: '非法引用测试', drafts: malformedBatch }),
+      /无效的草稿引用/
+    );
     assert.equal(repo.listHydratedEntries('reading_logs').length, logsCountBefore);
 
     // 3. 直接写入跨库已有记录 ID：仓储层强校验并回滚，绝不留下 data_json 与 entry_relations 不一致
@@ -277,23 +304,32 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     const initialBooksCount = repo.getLibraryBySlug('books')?.entryCount ?? 0;
     assert.ok(initialBooksCount > 0);
 
+    const postId = repo.createTimelinePost({
+      rawInput: '回滚测试',
+      occurredDate: '2026-11-25',
+      status: 'pending',
+    });
+
     // 第 1 条草稿新增书本成功，第 2 条草稿缺少必填 read_date 触发回滚
     assert.throws(() =>
-      repo.commitOmniDrafts([
-        {
-          librarySlug: 'books',
-          reason: '新增一本测试书',
-          data: { book_title: '回滚测试书', author: '作者', status: '在读', total_pages: 120 },
-        },
-        {
-          librarySlug: 'reading_logs',
-          reason: '缺少必填日期导致失败',
-          data: {
-            book: ['@prev:0'],
-            end_page: 10,
+      repo.applyTimelineOrganization(postId, {
+        narrative: '回滚测试',
+        drafts: [
+          {
+            librarySlug: 'books',
+            reason: '新增一本测试书',
+            data: { book_title: '回滚测试书', author: '作者', status: '在读', total_pages: 120 },
           },
-        },
-      ])
+          {
+            librarySlug: 'reading_logs',
+            reason: '缺少必填日期导致失败',
+            data: {
+              book: ['@prev:0'],
+              end_page: 10,
+            },
+          },
+        ],
+      })
     );
 
     const dbCount = driver.getFirstSync<{ cnt: number }>(
@@ -402,7 +438,15 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     if (!spacedMissingRes.ok) {
       assert.equal(spacedMissingRes.reason, 'missing_draft');
     }
-    assert.throws(() => repo.commitOmniDrafts(nextDrafts), /已被删除|重新选择/);
+    const postId = repo.createTimelinePost({
+      rawInput: '空格测试和联合用药',
+      occurredDate: '2026-11-26',
+      status: 'pending',
+    });
+    assert.throws(
+      () => repo.applyTimelineOrganization(postId, { narrative: '失效引用', drafts: nextDrafts }),
+      /已被删除|重新选择/
+    );
     assert.equal(repo.listHydratedEntries('books').length, booksCountBefore);
 
     // 2. 逗号分隔的多选关联 ID：拆分与入库提交共用规则
@@ -453,7 +497,12 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
         true
       );
     }
-    const [healthLogId] = repo.commitOmniDrafts(commaDrafts);
+    const {
+      createdEntryIds: [healthLogId],
+    } = repo.applyTimelineOrganization(postId, {
+      narrative: '同时服用两种药',
+      drafts: commaDrafts,
+    });
     const savedHealthLog = repo.getHydratedEntryById(healthLogId);
     assert.equal(savedHealthLog?.entry.forwardLinks.medicines?.length, 2);
   });
@@ -480,7 +529,15 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       libMap
     );
 
-    assert.throws(() => repo.commitOmniDrafts(twoBookDrafts), /仅支持关联 1 条记录/);
+    const postId = repo.createTimelinePost({
+      rawInput: '单选校验',
+      occurredDate: '2026-11-26',
+      status: 'pending',
+    });
+    assert.throws(
+      () => repo.applyTimelineOrganization(postId, { narrative: '误填两本书', drafts: twoBookDrafts }),
+      /仅支持关联 1 条记录/
+    );
     assert.throws(
       () =>
         repo.createEntry('reading_logs', {
@@ -492,7 +549,7 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.equal(repo.listHydratedEntries('reading_logs').length, logsBefore);
   });
 
-  it('detaches surviving references on deleteLibrary and entries_created undo so surviving entries stay editable', () => {
+  it('detaches surviving references on deleteLibrary and timeline_organized undo so surviving entries stay editable', () => {
     const { repo } = createSeededRepo();
 
     // 1. 删除「阅读书架」后，存活的「阅读记录」仍可正常编辑保存，且撤销删库可恢复关联并保留新编辑内容
@@ -526,21 +583,29 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.equal(afterUndoDeleteLog?.entry.rawData.note, '删库后成功修改的书摘');
     assert.equal(afterUndoDeleteLog?.entry.forwardLinks.book?.[0]?.id, origBookId);
 
-    // 2. 撤销快记创建的书籍后，后来关联它的阅读记录引用被同步解绑且可继续编辑
-    const [createdBookId] = repo.commitOmniDrafts(
-      [
+    // 2. 撤销日常整理创建的书籍后，后来关联它的阅读记录引用被同步解绑且可继续编辑
+    const orgPostId = repo.createTimelinePost({
+      rawInput: '新建待撤销书',
+      occurredDate: '2026-11-26',
+      status: 'pending',
+    });
+    const {
+      createdEntryIds: [createdBookId],
+    } = repo.applyTimelineOrganization(orgPostId, {
+      narrative: '日常整理新建书',
+      drafts: [
         {
           librarySlug: 'books',
-          reason: '快记新建书',
+          reason: '日常整理新建书',
           data: { book_title: '将被撤销的书', author: '作者', status: '在读' },
         },
       ],
-      '快记：新建待撤销书'
-    );
+      snapshotNote: '日常整理：新建待撤销书',
+    });
     const linkedLogId = repo.createEntry('reading_logs', {
       book: [createdBookId],
       read_date: '2026-11-26',
-      note: '关联到快记新书',
+      note: '关联到整理新书',
     });
     const captureSnap = repo
       .listSnapshots()
@@ -553,11 +618,11 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.deepEqual(detachedLog.entry.rawData.book, []);
     repo.updateEntry(linkedLogId, {
       ...detachedLog.entry.rawData,
-      note: '撤销快记后仍可顺利编辑',
+      note: '撤销整理后仍可顺利编辑',
     });
     assert.equal(
       repo.getHydratedEntryById(linkedLogId)?.entry.rawData.note,
-      '撤销快记后仍可顺利编辑'
+      '撤销整理后仍可顺利编辑'
     );
   });
 
@@ -683,17 +748,25 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     );
     assert.deepEqual(afterUndoNote?.entry.rawData.ref_book, [existingBook.id]);
 
-    // 2. 撤销快记新书时，也应清理文本转关联后未写入 entry_relations 的引用
-    const [capBookId] = repo.commitOmniDrafts(
-      [
+    // 2. 撤销日常整理新书时，也应清理文本转关联后未写入 entry_relations 的引用
+    const orgPostId = repo.createTimelinePost({
+      rawInput: '未建边撤销测试书',
+      occurredDate: '2026-11-26',
+      status: 'pending',
+    });
+    const {
+      createdEntryIds: [capBookId],
+    } = repo.applyTimelineOrganization(orgPostId, {
+      narrative: '未建边撤销测试书',
+      drafts: [
         {
           librarySlug: 'books',
-          reason: '快记书',
+          reason: '整理书',
           data: { book_title: '未建边撤销测试书', author: '作者', status: '在读' },
         },
       ],
-      '快记：未建边撤销测试书'
-    );
+      snapshotNote: '日常整理：未建边撤销测试书',
+    });
     repo.upsertLibrary({
       slug: 'notes_unindexed',
       name: '未建边笔记',

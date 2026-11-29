@@ -285,7 +285,7 @@ function SchemaEditorBody({
     if (!existingLibrary) return;
     const targetSlug = existingLibrary.slug;
     onClose();
-    openOmniCapture(targetSlug, 'text', undefined, 'settings');
+    openOmniCapture(targetSlug, 'text', 'settings');
   };
 
   const handleManualSave = () => {

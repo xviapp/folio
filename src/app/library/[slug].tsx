@@ -567,7 +567,7 @@ export default function LibraryWorkspaceScreen() {
         paused={safeTabIndex !== viewIndex}
         bottomInset={insets.bottom}
         pageStyle={pageStyle}
-        onOpenCustomize={() => openOmniCapture(library.slug, 'text', undefined, 'stats')}
+        onOpenCustomize={() => openOmniCapture(library.slug, 'text', 'stats')}
       />
     );
   };
@@ -735,8 +735,8 @@ export default function LibraryWorkspaceScreen() {
           iconSize={23}
           backgroundColor={tone.solid}
           bottomOffset={Math.max(insets.bottom, 16) + 8}
-          onPress={() => openOmniCapture(library.slug, 'text', undefined, 'stats')}
-          onLongPress={() => openOmniCapture(library.slug, 'voice', undefined, 'stats')}
+          onPress={() => openOmniCapture(library.slug, 'text', 'stats')}
+          onLongPress={() => openOmniCapture(library.slug, 'voice', 'stats')}
         />
       ) : null}
 

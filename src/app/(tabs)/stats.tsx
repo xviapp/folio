@@ -312,7 +312,7 @@ export default function StatsScreen() {
                   </Text>
                   {allWidgets.length === 0 ? (
                     <Pressable
-                      onPress={() => openOmniCapture(activeStatsLibSlug, 'text', undefined, 'stats')}
+                      onPress={() => openOmniCapture(activeStatsLibSlug, 'text', 'stats')}
                       style={styles.emptyCtaBtn}
                     >
                       <Text style={styles.emptyCtaText}>定制第一张统计图</Text>
@@ -403,8 +403,8 @@ export default function StatsScreen() {
         icon="bar-chart-2"
         iconSize={23}
         backgroundColor={activeStatsTone.solid}
-        onPress={() => openOmniCapture(activeStatsLibSlug, 'text', undefined, 'stats')}
-        onLongPress={() => openOmniCapture(activeStatsLibSlug, 'voice', undefined, 'stats')}
+        onPress={() => openOmniCapture(activeStatsLibSlug, 'text', 'stats')}
+        onLongPress={() => openOmniCapture(activeStatsLibSlug, 'voice', 'stats')}
       />
     </View>
   );

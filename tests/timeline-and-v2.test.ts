@@ -436,7 +436,7 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
       occurredAt: new Date(2026, 10, 28, 9, 0, 0).getTime(),
       status: 'pending',
     });
-    assert.equal(repo.countPendingTimelinePosts(), 1);
+    assert.equal(repo.getTimelineSummaryStats().pendingCount, 1);
     assert.deepEqual(repo.getTimelineSummaryStats('2026-11-28'), {
       totalCount: statsBefore.totalCount + 1,
       todayCount: statsBefore.todayCount + 1,
@@ -453,7 +453,7 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
       errorMessage: '网络超时',
     });
     assert.equal(repo.getTimelinePostById(postId)?.errorMessage, '网络超时');
-    assert.equal(repo.countPendingTimelinePosts(), 0);
+    assert.equal(repo.getTimelineSummaryStats().pendingCount, 0);
     assert.equal(repo.getTimelineSummaryStats('2026-11-28').failedCount, 1);
 
     repo.applyTimelineOrganization(postId, {

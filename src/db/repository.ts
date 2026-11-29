@@ -1,5 +1,4 @@
 import type { ArchitectPlan } from '@/ai/schemas';
-import type { CommitDraftEntryItem } from '@/engine/capture-drafts';
 import { buildLocalTimelineNarrative, extractEntryImages } from '@/engine/timeline-narrative';
 import type { DashboardWidget, LibraryBlueprint } from '@/schema/view-dsl';
 import { initCoreSchema } from './migrations';
@@ -40,7 +39,7 @@ import { dropLibrarySqlView } from './view-compiler';
 
 export { BUILT_IN_EXTENSION_TEMPLATES } from './seed-templates';
 
-// 保持类型再导出以兼容现有引用与 Wave 2 调用
+// 保持类型再导出以便调用方统一从仓储导入
 export type {
   AiSnapshotItem,
   ApplyTimelineOrganizationInput,
@@ -478,11 +477,6 @@ export class OmniRepository {
     return this.timelineStore.getTimelineSummaryStats(todayDate);
   }
 
-  /** @deprecated 临时兼容垫片，待 Wave 2 切换到 getTimelineSummaryStats() 后移除 */
-  countPendingTimelinePosts(): number {
-    return this.timelineStore.getTimelineSummaryStats().pendingCount;
-  }
-
   createTimelinePost(input: CreateTimelinePostInput): string {
     const postId = this.runWriteTransaction(() =>
       this.timelineStore.createTimelinePostInternal(input)
@@ -826,22 +820,6 @@ export class OmniRepository {
     });
     this.notify('data');
     return snapshotId;
-  }
-
-  /** @deprecated 临时兼容垫片，待 Wave 2 移除 OmniCaptureModal 录入流后删除 */
-  commitOmniDrafts(drafts: readonly CommitDraftEntryItem[], snapshotNote?: string): string[] {
-    let createdIds: string[] = [];
-    this.runWriteTransaction(() => {
-      createdIds = this.entriesStore.commitOmniDraftsInternal(drafts);
-      if (snapshotNote && createdIds.length > 0) {
-        this.snapshotsStore.saveSnapshotInternal(snapshotNote, {
-          kind: 'entries_created',
-          entryIds: [...createdIds],
-        });
-      }
-    });
-    this.notify('data');
-    return createdIds;
   }
 
   getEntrySummaryMap(entryIds: string[]): Map<string, { title: string; librarySlug: string }> {

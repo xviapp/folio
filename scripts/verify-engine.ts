@@ -256,41 +256,52 @@ function runTests() {
   );
   console.log('   ✓ Word-boundary view matching verified');
 
-  console.log('7. Testing Omni-Capture @prev:0 commit & non-destructive incremental undo...');
-  const createdIds = repo.commitOmniDrafts(
-    [
-      {
-        librarySlug: 'my_assets',
-        reason: '新建物品 Switch 2',
-        data: {
-          item_name: 'Nintendo Switch 2',
-          category: '数码电子',
-          buy_price: 2999,
-          resale_value: 2400,
-          buy_date: '2026-11-20',
-          status: '常用中',
+  console.log('7. Testing Timeline-Organize @prev:0 commit & non-destructive incremental undo...');
+  const orgPostId = repo.createTimelinePost({
+    rawInput: '购入 Nintendo Switch 2 与 Pro 手柄',
+    occurredDate: '2026-11-21',
+    status: 'pending',
+  });
+  const { createdEntryIds: createdIds, snapshotId: orgSnapId } = repo.applyTimelineOrganization(
+    orgPostId,
+    {
+      narrative: '购入 Nintendo Switch 2 与 Pro 手柄',
+      occurredDate: '2026-11-21',
+      drafts: [
+        {
+          librarySlug: 'my_assets',
+          reason: '新建物品 Switch 2',
+          data: {
+            item_name: 'Nintendo Switch 2',
+            category: '数码电子',
+            buy_price: 2999,
+            resale_value: 2400,
+            buy_date: '2026-11-20',
+            status: '常用中',
+          },
         },
-      },
-      {
-        librarySlug: 'daily_bills',
-        reason: '同步记录购买手柄配件账单并关联 Switch 2',
-        data: {
-          title: 'Switch 2 Pro 手柄',
-          amount: 459,
-          category: '数码配件',
-          pay_account: '招商信用卡',
-          spent_at: '2026-11-21',
-          related_asset: ['@prev:0'],
+        {
+          librarySlug: 'daily_bills',
+          reason: '同步记录购买手柄配件账单并关联 Switch 2',
+          data: {
+            title: 'Switch 2 Pro 手柄',
+            amount: 459,
+            category: '数码配件',
+            pay_account: '招商信用卡',
+            spent_at: '2026-11-21',
+            related_asset: ['@prev:0'],
+          },
         },
-      },
-    ],
-    'AI 快记：购入 Switch 2 与手柄'
+      ],
+      snapshotNote: '日常整理：购入 Switch 2 与手柄',
+    }
   );
   assert.equal(createdIds.length, 2);
+  assert.ok(orgSnapId);
   const switchHydrated = repo.getHydratedEntryById(createdIds[0]);
   assert.equal(switchHydrated?.entry.computedData.extra_spend, 459, '@prev:0 relation must link bill to newly created asset');
 
-  // Add another bill AFTER omni draft commit, then undo the omni draft — subsequent bill MUST survive!
+  // Add another bill AFTER timeline organization commit, then undo — subsequent bill MUST survive!
   const laterBillId = repo.createEntry('daily_bills', {
     title: '后续手动记账必须保留',
     amount: 55,
@@ -299,12 +310,15 @@ function runTests() {
     spent_at: '2026-11-22',
   });
   const omniSnap = repo.listSnapshots()[0];
+  assert.equal(omniSnap.id, orgSnapId);
   const omniImpact = repo.describeSnapshotUndoImpact(omniSnap.id);
   assert.equal(omniImpact.affectedEntriesCount, 2);
   repo.undoSnapshot(omniSnap.id);
-  assert.equal(repo.getHydratedEntryById(createdIds[0]), null, 'Undoing draft should delete draft asset');
+  assert.equal(repo.getHydratedEntryById(createdIds[0]), null, 'Undoing organization should delete created asset');
   assert.ok(repo.getHydratedEntryById(laterBillId), 'Later manual entry MUST survive incremental undo');
-  console.log('   ✓ @prev:0 linking & non-destructive draft undo verified');
+  assert.equal(repo.getTimelinePostById(orgPostId)?.status, 'pending', 'Undoing organization should restore post status');
+  repo.deleteTimelinePost(orgPostId);
+  console.log('   ✓ @prev:0 linking & non-destructive timeline-organize undo verified');
 
   console.log('8. Testing deleteEntry undo & snapshot cap (MAX_AI_SNAPSHOTS)...');
   const delSnapId = repo.deleteEntry(laterBillId);
