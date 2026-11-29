@@ -87,16 +87,21 @@ function runTests() {
   repo.seedIfEmpty();
 
   const libs = repo.listLibraries();
-  assert.equal(libs.length, 8, 'Should seed 8 default libraries (5 enabled + 3 disabled extension templates)');
+  assert.equal(libs.length, 5, 'Should seed 5 default enabled daily libraries');
   assert.equal(
     libs.filter((l) => l.isEnabled).length,
     5,
-    '5 default daily libraries (diary, my_assets, daily_bills, books, reading_logs) should be enabled'
+    'All 5 default daily libraries (diary, my_assets, daily_bills, books, reading_logs) should be enabled'
   );
   assert.equal(
     libs.filter((l) => l.isEnabled && l.showOnHome).length,
     4,
     '4 enabled primary libraries should be shown on Topics home by default'
+  );
+  assert.deepEqual(
+    repo.listAvailableExtensionTemplates().map((t) => t.key),
+    ['media_vault', 'health_bundle'],
+    'Extension templates should be exposed via static catalog until installed'
   );
   assert.ok(repo.listTimelinePosts().length >= 5, 'Should seed initial Daily Timeline posts');
   assert.equal(
@@ -116,7 +121,7 @@ function runTests() {
   assert.equal(sonyBacklinkGroups.length, 1, 'Sony A7C2 should have 1 backlink group (daily_bills)');
   assert.equal(sonyBacklinkGroups[0].sourceLibrary.slug, 'daily_bills');
   assert.equal(sonyBacklinkGroups[0].relationFieldKey, 'related_asset');
-  assert.equal(sonyBacklinkGroups[0].relationFieldLabel, '关联装备资产');
+  assert.equal(sonyBacklinkGroups[0].relationFieldLabel, '关联物品（配件/维护）');
   assert.equal(sonyBacklinkGroups[0].entries.length, 2, 'Group should contain 2 hydrated bill entries');
   assert.equal(sonyBacklinkGroups[0].entries[0].computedData.amount, 640, 'Most recent bill (offset -6d) should be sorted first');
   assert.equal(sonyBacklinkGroups[0].entries[1].computedData.amount, 4580, 'Older lens bill (offset -12d) should be sorted second');
@@ -124,18 +129,41 @@ function runTests() {
     `   ✓ Sony A7C2 extra_spend=${sony.computedData.extra_spend}, daily_cost=${sony.computedData.daily_cost}/day, backlinkGroups=${sonyBacklinkGroups.length}`
   );
 
-  // Verify 30-day medicine expiry danger highlight
-  const meds = repo.listHydratedEntries('med_cabinet');
-  const eyeDrops = meds.find((m) => m.titleSummary.includes('玻璃酸钠'));
+  // Install health_bundle on demand and verify 30-day medicine expiry danger highlight & rollup
+  assert.deepEqual(repo.installExtensionTemplate('health_bundle'), ['med_cabinet', 'health_logs']);
+  assert.equal(repo.listHydratedEntries('med_cabinet').length, 0, 'Extension templates must have zero fake sample entries');
+  const eyeDropsId = repo.createEntry(
+    'med_cabinet',
+    {
+      med_name: '玻璃酸钠人工泪液（单支装）',
+      purpose: '眼部护理',
+      stock_count: 3,
+      expiry_date: formatLocalDateOffset(16),
+      dosage_tip: '每次 1 滴',
+    },
+    { skipTimelineSync: true }
+  );
+  repo.createEntry(
+    'health_logs',
+    {
+      log_title: '滴眼药水打卡',
+      log_date: formatLocalDate(),
+      medicines: [eyeDropsId],
+      dose_units: 1,
+      feeling_score: 4,
+    },
+    { skipTimelineSync: true }
+  );
+  const eyeDrops = repo.getHydratedEntryById(eyeDropsId)?.entry;
   if (!eyeDrops) throw new Error('Eye drops should exist');
   assert.equal(eyeDrops.highlight?.tone, 'danger', 'Eye drops expiring in 16 days should trigger danger highlight');
   assert.equal(eyeDrops.computedData.taken_count, 1, 'Eye drops taken_count rollup should be 1');
   console.log(
-    `   ✓ Medicine alert highlight=${eyeDrops.highlight?.tone} (${eyeDrops.highlight?.badgeText}), taken_count=${eyeDrops.computedData.taken_count}`
+    `   ✓ On-demand health_bundle alert highlight=${eyeDrops.highlight?.tone} (${eyeDrops.highlight?.badgeText}), taken_count=${eyeDrops.computedData.taken_count}`
   );
 
   console.log('3. Testing Dashboard read-only SQLite logical views & security sandbox...');
-  const widgets = repo.listDashboardWidgets(null);
+  const widgets = repo.listAllDashboardWidgets();
   assert.equal(widgets.length, 4);
   for (const w of widgets) {
     const rows = repo.executeReadOnlyQuery(w.readonlySql);
@@ -159,7 +187,8 @@ function runTests() {
   assert.equal(replaceRows[0].sep, 'a;b');
   console.log('   ✓ SQLite view widgets, REPLACE(), quoted semicolons & injection blocking verified');
 
-  console.log('4. Testing image exclusion from search_text & SQL views...');
+  console.log('4. Testing on-demand media_vault & image exclusion from search_text & SQL views...');
+  assert.deepEqual(repo.installExtensionTemplate('media_vault'), ['media_vault']);
   const mediaId = repo.createEntry('media_vault', {
     work_title: '千与千寻',
     media_type: '电影',
@@ -232,14 +261,14 @@ function runTests() {
     [
       {
         librarySlug: 'my_assets',
-        reason: '新建装备 Switch 2',
+        reason: '新建物品 Switch 2',
         data: {
           item_name: 'Nintendo Switch 2',
-          category: '掌机娱乐',
+          category: '数码电子',
           buy_price: 2999,
           resale_value: 2400,
           buy_date: '2026-11-20',
-          status: '主力服役',
+          status: '常用中',
         },
       },
       {
@@ -494,21 +523,15 @@ function runTests() {
   assert.equal(repo.getLibraryBySlug('reading_logs')?.showOnHome, false);
   console.log('   ✓ Sub-library hierarchy, multiline quotes, detach-on-delete & undo verified');
 
-  console.log('12. Testing decoupled library_views & library_relations tables + full backup...');
+  console.log('12. Testing decoupled library_views & library_relations tables + full v2 backup...');
   // Seeded libraries should have tailored on-demand views in library_views table
-  const assetViews = repo.listLibraryViews('my_assets');
+  const assetViews = repo.getLibraryBySlug('my_assets')!.viewList;
   assert.ok(assetViews.some((v) => v.viewType === 'card'));
   assert.ok(assetViews.some((v) => v.viewType === 'stats'), 'Assets with widgets must auto-get stats view');
   assert.ok(!assetViews.some((v) => v.viewType === 'gallery'), 'Assets without gallery config should not force gallery');
 
-  const mediaViews = repo.listLibraryViews('media_vault');
-  assert.ok(mediaViews.some((v) => v.viewType === 'gallery'), 'Media vault should have gallery view');
-
-  // Custom view CRUD (add, rename, reorder, delete)
-  const newCalViewId = repo.addLibraryView('media_vault', 'calendar', '观影日历');
-  assert.ok(repo.listLibraryViews('media_vault').some((v) => v.id === newCalViewId && v.name === '观影日历'));
-  repo.deleteLibraryView(newCalViewId);
-  assert.ok(!repo.listLibraryViews('media_vault').some((v) => v.id === newCalViewId));
+  const mediaLib = repo.getLibraryBySlug('media_vault')!;
+  assert.ok(mediaLib.viewList.some((v) => v.viewType === 'gallery'), 'Media vault should have gallery view');
 
   // Table-level library_relations table must mirror relation & parent_child links
   const bookRelations = repo.listLibraryRelations('books');
@@ -522,19 +545,20 @@ function runTests() {
     'library_relations must record reference relation for daily_bills -> my_assets'
   );
 
-  // Full backup round-trip must preserve library_views, library_relations & timeline tables
+  // Full backup round-trip must preserve library_views, rebuild library_relations & restore timeline tables
   const backupBundle = repo.exportBackupBundle();
   assert.equal(backupBundle.version, 2);
   assert.ok(backupBundle.libraryViews.length >= 8);
-  assert.ok(backupBundle.libraryRelations.length >= 2);
-  assert.ok((backupBundle.timelinePosts?.length ?? 0) >= 5);
-  assert.ok((backupBundle.timelineEntryLinks?.length ?? 0) >= 5);
+  assert.equal('libraryRelations' in backupBundle, false, 'Write-only libraryRelations must be omitted');
+  assert.equal('relations' in backupBundle, false, 'Write-only relations must be omitted');
+  assert.ok(backupBundle.timelinePosts.length >= 5);
+  assert.ok(backupBundle.timelineEntryLinks.length >= 5);
   const restoreDriver = createNodeSqliteDriver();
   const restoreRepo = new OmniRepository(restoreDriver);
   restoreRepo.importBackupBundle(backupBundle);
   assert.deepEqual(
-    restoreRepo.listLibraryViews('my_assets').map((v) => v.viewType),
-    repo.listLibraryViews('my_assets').map((v) => v.viewType)
+    restoreRepo.getLibraryBySlug('my_assets')!.viewList.map((v) => v.viewType),
+    repo.getLibraryBySlug('my_assets')!.viewList.map((v) => v.viewType)
   );
   assert.equal(restoreRepo.listLibraryRelations().length, repo.listLibraryRelations().length);
   assert.equal(restoreRepo.listTimelinePosts().length, repo.listTimelinePosts().length);
@@ -567,20 +591,20 @@ function runTests() {
     dashboardWidgets: [],
   });
   assert.deepEqual(
-    repo.listLibraryViews('books').map((v) => `${v.name}:${v.viewType}`),
+    repo.getLibraryBySlug('books')!.viewList.map((v) => `${v.name}:${v.viewType}`),
     ['书墙:gallery', '书单:card'],
     'AI Architect viewList must authoritatively control view order, names, and removals'
   );
   repo.undoSnapshot(aiViewSnapId);
   assert.deepEqual(
-    repo.listLibraryViews('books').map((v) => `${v.name}:${v.viewType}`),
+    repo.getLibraryBySlug('books')!.viewList.map((v) => `${v.name}:${v.viewType}`),
     prevBookViewSignature,
     'Undoing AI Architect view plan must restore previous library_views exactly'
   );
 
-  console.log('   ✓ library_views CRUD, AI view design/undo, library_relations table & full backup verified');
+  console.log('   ✓ library_views, AI view design/undo, library_relations table & full v2 backup verified');
 
-  console.log('13. Testing single-tx upsertLibrary+views, getEntryTitleMap, listLatestEntryByLibrary & image ref tracking...');
+  console.log('13. Testing single-tx upsertLibrary+views, getEntrySummaryMap, listLatestEntryByLibrary & image ref tracking...');
   let notifyCount = 0;
   const unsubNotify = repo.subscribe(() => {
     notifyCount += 1;
@@ -604,13 +628,13 @@ function runTests() {
   unsubNotify();
   assert.equal(notifyCount, 1, 'Single-tx upsertLibrary with viewInputs must trigger notify exactly once');
   assert.deepEqual(
-    repo.listLibraryViews('books').map((v) => `${v.name}:${v.viewType}`),
+    repo.getLibraryBySlug('books')!.viewList.map((v) => `${v.name}:${v.viewType}`),
     ['书单列表:card', '封面墙:gallery']
   );
 
-  const titleMap = repo.getEntryTitleMap([sony.id, lizhi!.id, 'nonexistent_id']);
-  assert.equal(titleMap.size, 2);
-  assert.equal(titleMap.get(lizhi!.id), '长安的荔枝');
+  const summaryMap = repo.getEntrySummaryMap([sony.id, lizhi!.id, 'nonexistent_id']);
+  assert.equal(summaryMap.size, 2);
+  assert.equal(summaryMap.get(lizhi!.id)?.title, '长安的荔枝');
 
   const latestMap = repo.listLatestEntryByLibrary();
   assert.ok(latestMap.size >= 6, 'Window-function listLatestEntryByLibrary should return latest per populated library');
@@ -630,9 +654,9 @@ function runTests() {
     repo.collectReferencedImagePaths().has('images/img_01TESTREFACTIVE.jpg'),
     'Image path inside undoable snapshot must remain protected from orphan GC'
   );
-  console.log('   ✓ Single-tx upsertLibrary, getEntryTitleMap, window query & image ref tracking verified');
+  console.log('   ✓ Single-tx upsertLibrary, getEntrySummaryMap, window query & image ref tracking verified');
 
-  console.log('14. Testing Daily Timeline view (v_timeline), organization & deletion safety...');
+  console.log('14. Testing Daily Timeline view (v_timeline), getTimelineSummaryStats, organization & deletion safety...');
   const vTimelineRows = repo.executeReadOnlyQuery('SELECT _id, occurred_date, status, source FROM v_timeline');
   assert.ok(vTimelineRows.length >= 5, 'v_timeline view must expose timeline_posts rows');
   const pendingPostId = repo.createTimelinePost({
@@ -640,7 +664,7 @@ function runTests() {
     status: 'pending',
     occurredDate: '2026-11-28',
   });
-  assert.equal(repo.countPendingTimelinePosts(), 1);
+  assert.equal(repo.getTimelineSummaryStats('2026-11-28').pendingCount, 1);
   const orgRes = repo.applyTimelineOrganization(pendingPostId, {
     narrative: '买了一杯拿铁（¥32）。',
     drafts: [
@@ -659,13 +683,13 @@ function runTests() {
     snapshotNote: '整理咖啡日常',
   });
   assert.equal(orgRes.createdEntryIds.length, 1);
-  assert.equal(repo.countPendingTimelinePosts(), 0);
+  assert.equal(repo.getTimelineSummaryStats('2026-11-28').pendingCount, 0);
   const organizedPost = repo.getTimelinePostById(pendingPostId)!;
   assert.equal(organizedPost.links.length, 2);
   repo.deleteTimelinePost(pendingPostId, { deleteCreatedEntries: true });
   assert.equal(repo.getHydratedEntryById(orgRes.createdEntryIds[0]), null, 'Created entry should be deleted');
   assert.ok(repo.getHydratedEntryById(sony.id), 'Referenced entry must NEVER be deleted');
-  console.log('   ✓ v_timeline, applyTimelineOrganization & deleteTimelinePost safety verified');
+  console.log('   ✓ v_timeline, getTimelineSummaryStats, applyTimelineOrganization & deleteTimelinePost safety verified');
 
   console.log('\nALL CORE ENGINE TESTS PASSED!');
 }

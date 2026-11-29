@@ -108,14 +108,48 @@ export function extractEntryOccurredDate(
 }
 
 /**
+ * 提取条目中所有 image 类型字段存储的图片路径/URI（有序去重），供专题同步时间线携带配图。
+ */
+export function extractEntryImages(
+  lib: LibraryRecord,
+  data: Record<string, unknown>
+): string[] {
+  const images: string[] = [];
+  const seen = new Set<string>();
+  for (const field of lib.fields) {
+    if (field.type !== 'image') continue;
+    const raw = data[field.key];
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        images.push(trimmed);
+      }
+    } else if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (typeof item === 'string') {
+          const trimmed = item.trim();
+          if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            images.push(trimmed);
+          }
+        }
+      }
+    }
+  }
+  return images;
+}
+
+/**
  * 纯本地离线生成自然中文时间线动态文案，供“专题新增 -> 自动同步日常时间线”使用。
  */
 export function buildLocalTimelineNarrative(
   lib: LibraryRecord,
   data: Record<string, unknown>,
-  linkedTitlesByField?: Record<string, string[]>
+  linkedTitlesByField?: Record<string, string[]>,
+  fallbackTs?: number
 ): { narrative: string; occurredDate: string } {
-  const occurredDate = extractEntryOccurredDate(lib, data);
+  const occurredDate = extractEntryOccurredDate(lib, data, fallbackTs);
 
   if (lib.slug === 'diary') {
     const rawContent = typeof data.content === 'string' ? data.content : '';
@@ -257,7 +291,7 @@ export function buildLocalTimelineNarrative(
     };
   }
 
-  // 通用专题 / 用户自定义记录本智能离线文案
+  // 通用专题 / 用户自定义分类智能离线文案
   const title = extractPrimaryTitle(lib, data);
   const titleKey = lib.views.card.titleFieldKey || lib.fields[0]?.key || '';
   const extras: string[] = [];

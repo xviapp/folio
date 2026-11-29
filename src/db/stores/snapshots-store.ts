@@ -6,7 +6,6 @@ import {
   type FieldDef,
   type FieldType,
 } from '@/schema/field-defs';
-import type { LibraryLayoutBundle } from '@/schema/view-dsl';
 import { MAX_AI_SNAPSHOTS } from '../migrations';
 import type {
   AiSnapshotItem,
@@ -476,7 +475,7 @@ export class SnapshotsStore {
         );
       }
 
-      snapshotId = this.saveSnapshotInternal(plan.summary || '更新记录本与样式', {
+      snapshotId = this.saveSnapshotInternal(plan.summary || '更新分类与样式', {
         kind: 'architect_plan',
         createdLibraries,
         previousLibraries,
@@ -615,7 +614,7 @@ export class SnapshotsStore {
       return {
         summary: row.action_summary,
         affectedEntriesCount: payload.entries.length,
-        warningText: `将恢复记录本「${libName}」及其 ${payload.entries.length} 条记录，不影响其他记录本。`,
+        warningText: `将恢复分类「${libName}」及其 ${payload.entries.length} 条记录，不影响其他分类。`,
       };
     }
 
@@ -664,8 +663,8 @@ export class SnapshotsStore {
     }
     const warningText =
       newLibEntryCount > 0
-        ? `将移除本次新建的记录本（含此后新增的 ${newLibEntryCount} 条记录），并还原被修改记录本的结构；其他记录本数据不受影响。`
-        : '将撤销本次记录本结构与图表变更，其他记录本及已有条目不受影响。';
+        ? `将移除本次新建的分类（含此后新增的 ${newLibEntryCount} 条记录），并还原被修改分类的结构；其他分类数据不受影响。`
+        : '将撤销本次分类结构与图表变更，其他分类及已有条目不受影响。';
     return {
       summary: row.action_summary,
       affectedEntriesCount: newLibEntryCount,
@@ -970,7 +969,7 @@ export class SnapshotsStore {
 
     if (blockingDeps.length > 0) {
       throw new Error(
-        `无法撤销此建库方案：${blockingDeps.join('、')}仍将待删除的记录本设为必填关联字段，请先修改或取消必填后再撤销`
+        `无法撤销此定制方案：${blockingDeps.join('、')}仍将待删除的分类设为必填关联字段，请先修改或取消必填后再撤销`
       );
     }
   }
@@ -1258,7 +1257,7 @@ export class SnapshotsStore {
         [String(e.library_id)]
       );
       if (!libExists) {
-        throw new Error('所属记录本已被删除，请先撤销删除记录本的操作');
+        throw new Error('所属分类已被删除，请先撤销删除分类的操作');
       }
       const restoredEntryId = String(e.id);
       this.entries.insertRawEntry(e);
@@ -1268,6 +1267,11 @@ export class SnapshotsStore {
         payload.detachedSources,
         payload.deferredSelfRestores
       );
+      if (payload.deletedTopicSyncPosts) {
+        for (const postRow of payload.deletedTopicSyncPosts) {
+          this.timeline.insertRawTimelinePost(postRow);
+        }
+      }
       if (payload.detachedTimelineLinks) {
         for (const link of payload.detachedTimelineLinks) {
           this.timeline.insertRawTimelineLinkIfValid(link);
@@ -1280,7 +1284,7 @@ export class SnapshotsStore {
         [String(l.id), String(l.slug)]
       );
       if (conflict) {
-        throw new Error(`已存在同标识记录本（${String(l.slug)}），无法直接撤销`);
+        throw new Error(`已存在同标识分类（${String(l.slug)}），无法直接撤销`);
       }
       this.libraries.insertRawLibrary(l);
       const fields = JSON.parse(String(l.fields_json)) as FieldDef[];
@@ -1299,6 +1303,11 @@ export class SnapshotsStore {
         payload.detachedSources,
         payload.deferredSelfRestores
       );
+      if (payload.deletedTopicSyncPosts) {
+        for (const postRow of payload.deletedTopicSyncPosts) {
+          this.timeline.insertRawTimelinePost(postRow);
+        }
+      }
       if (payload.detachedTimelineLinks) {
         for (const link of payload.detachedTimelineLinks) {
           this.timeline.insertRawTimelineLinkIfValid(link);
@@ -1401,20 +1410,18 @@ export class SnapshotsStore {
             [prevSlug]
           );
           if (slugConflict) {
-            throw new Error(`已存在同标识记录本（${prevSlug}），无法直接还原该记录本结构`);
+            throw new Error(`已存在同标识分类（${prevSlug}），无法直接还原该分类结构`);
           }
         }
 
         const prevParentSlug = prev.parent_slug ? String(prev.parent_slug) : null;
-        const prevShowOnHome =
-          prev.show_on_home == null ? (prevParentSlug ? 0 : 1) : Number(prev.show_on_home);
-        const prevIsEnabled = prev.is_enabled == null ? 1 : Number(prev.is_enabled);
-        const prevAutoSync =
-          prev.auto_sync_timeline == null ? 1 : Number(prev.auto_sync_timeline);
+        const prevShowOnHome = Number(prev.show_on_home ?? (prevParentSlug ? 0 : 1));
+        const prevIsEnabled = Number(prev.is_enabled ?? 1);
+        const prevAutoSync = Number(prev.auto_sync_timeline ?? 1);
         if (curRow) {
           this.driver.runSync(
             `UPDATE libraries
-             SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, views_json = ?, updated_at = ?
+             SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, updated_at = ?
              WHERE id = ?`,
             [
               String(prev.name),
@@ -1426,7 +1433,6 @@ export class SnapshotsStore {
               prevIsEnabled,
               prevAutoSync,
               String(prev.fields_json),
-              String(prev.views_json),
               Number(prev.updated_at ?? Date.now()),
               prevLibId,
             ]
@@ -1450,12 +1456,6 @@ export class SnapshotsStore {
           for (const lv of savedPrevViews) {
             this.libraries.insertRawLibraryView(lv);
           }
-        } else {
-          this.libraries.syncLibraryViewsFromBlueprint(
-            prevLibId,
-            JSON.parse(String(prev.views_json)) as LibraryLayoutBundle,
-            !curRow
-          );
         }
       }
 

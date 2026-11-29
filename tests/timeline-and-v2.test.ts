@@ -3,7 +3,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { initCoreSchema, LATEST_SCHEMA_VERSION } from '../src/db/migrations';
 import { OmniRepository, type FullBackupBundle } from '../src/db/repository';
-import { sanitizeReadOnlySql, type SqlParam, type SyncSqlDriver } from '../src/db/types';
+import {
+  extractRelativeImagePaths,
+  sanitizeReadOnlySql,
+  type SqlParam,
+  type SyncSqlDriver,
+} from '../src/db/types';
 import { compileLibrarySqlView, dropLibrarySqlView } from '../src/db/view-compiler';
 import {
   buildEntryKeySummary,
@@ -72,122 +77,35 @@ function createSeededRepo() {
   return { repo, ...ctx };
 }
 
-describe('1. Schema v1 -> v2 migration, idempotency, cascades & v_timeline view', () => {
-  it('migrates an existing v1 database idempotently without injecting seed data into empty DBs', () => {
+describe('1. Clean v2 schema, idempotency, cascades & v_timeline view', () => {
+  it('initializes clean v2 schema without views_json, keeps empty DBs empty & exposes v_timeline', () => {
     const { driver } = createNodeSqliteDriver();
-
-    // Simulate legacy v1 schema without is_enabled, auto_sync_timeline, timeline_posts, timeline_entry_links
-    driver.execSync(`
-      CREATE TABLE libraries (
-        id TEXT PRIMARY KEY NOT NULL,
-        slug TEXT UNIQUE NOT NULL,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        icon TEXT NOT NULL DEFAULT '📦',
-        color TEXT NOT NULL DEFAULT 'teal',
-        parent_slug TEXT DEFAULT NULL,
-        show_on_home INTEGER NOT NULL DEFAULT 1,
-        fields_json TEXT NOT NULL,
-        views_json TEXT NOT NULL,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE library_views (
-        id TEXT PRIMARY KEY NOT NULL,
-        library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        view_type TEXT NOT NULL,
-        config_json TEXT NOT NULL DEFAULT '{}',
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        is_default INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE library_relations (
-        id TEXT PRIMARY KEY NOT NULL,
-        source_library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-        target_library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-        field_key TEXT NOT NULL,
-        relation_kind TEXT NOT NULL DEFAULT 'reference',
-        allow_multiple INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL,
-        UNIQUE(source_library_id, field_key)
-      );
-      CREATE TABLE entries (
-        id TEXT PRIMARY KEY NOT NULL,
-        library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-        title_summary TEXT NOT NULL DEFAULT '',
-        search_text TEXT NOT NULL DEFAULT '',
-        data_json TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE entry_relations (
-        id TEXT PRIMARY KEY NOT NULL,
-        source_entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-        target_entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-        source_library_id TEXT NOT NULL,
-        field_key TEXT NOT NULL,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        UNIQUE(source_entry_id, target_entry_id, field_key)
-      );
-      CREATE TABLE dashboard_widgets (
-        id TEXT PRIMARY KEY NOT NULL,
-        library_slug TEXT,
-        title TEXT NOT NULL,
-        subtitle TEXT,
-        chart_type TEXT NOT NULL,
-        readonly_sql TEXT NOT NULL,
-        x_key TEXT,
-        y_key TEXT NOT NULL,
-        unit_prefix TEXT,
-        unit_suffix TEXT,
-        accent_tone TEXT NOT NULL DEFAULT 'teal',
-        pinned_overview INTEGER NOT NULL DEFAULT 1,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      );
-      CREATE TABLE ai_snapshots (
-        id TEXT PRIMARY KEY NOT NULL,
-        action_summary TEXT NOT NULL,
-        snapshot_json TEXT NOT NULL,
-        undone INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      );
-      PRAGMA user_version = 1;
-    `);
-
-    const fieldsJson = JSON.stringify([{ key: 'title', label: '标题', type: 'text', required: true }]);
-    const viewsJson = JSON.stringify({
-      card: { titleFieldKey: 'title', footerMetricKeys: [], sortDir: 'desc', highlightRules: [] },
-    });
-    driver.runSync(
-      `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, fields_json, views_json, sort_order, created_at, updated_at)
-       VALUES ('lib_legacy', 'legacy_notes', '旧版笔记', '', '🗒️', 'teal', NULL, 1, ?, ?, 0, 1000, 1000)`,
-      [fieldsJson, viewsJson]
-    );
-    driver.runSync(
-      `INSERT INTO entries (id, library_id, title_summary, search_text, data_json, created_at, updated_at)
-       VALUES ('ent_legacy_1', 'lib_legacy', '旧记录', '旧记录', '{"title":"旧记录"}', 1000, 1000)`
-    );
-
     const repo1 = new OmniRepository(driver);
+
     const ver = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');
     assert.equal(ver?.user_version, LATEST_SCHEMA_VERSION);
     assert.equal(LATEST_SCHEMA_VERSION, 2);
 
-    const libs = repo1.listLibraries();
-    assert.equal(libs.length, 1, 'Migration must not seed extra libraries into existing DB');
-    assert.equal(libs[0].slug, 'legacy_notes');
-    assert.equal(libs[0].isEnabled, true, 'Migrated v1 libraries must default isEnabled=true');
-    assert.equal(libs[0].autoSyncTimeline, true, 'Migrated v1 libraries must default autoSyncTimeline=true');
-    assert.equal(repo1.listHydratedEntries('legacy_notes').length, 1);
+    const libCols = driver
+      .getAllSync<{ name: string }>('PRAGMA table_info(libraries)')
+      .map((c) => c.name);
+    assert.equal(libCols.includes('views_json'), false, 'v2 libraries table must not contain views_json');
+    assert.ok(libCols.includes('is_enabled'));
+    assert.ok(libCols.includes('auto_sync_timeline'));
+
+    assert.equal(repo1.listLibraries().length, 0);
+    assert.equal(repo1.listTimelinePosts().length, 0);
+    assert.deepEqual(repo1.getTimelineSummaryStats('2026-11-28'), {
+      totalCount: 0,
+      todayCount: 0,
+      pendingCount: 0,
+      failedCount: 0,
+    });
 
     // Re-running initCoreSchema and constructing OmniRepository again must be fully idempotent
     initCoreSchema(driver);
     const repo2 = new OmniRepository(driver);
-    assert.equal(repo2.listLibraries().length, 1);
+    assert.equal(repo2.listLibraries().length, 0);
 
     // v_timeline must be queryable via read-only SQL sandbox with exact columns
     const vCols = driver
@@ -205,12 +123,6 @@ describe('1. Schema v1 -> v2 migration, idempotency, cascades & v_timeline view'
       'updated_at',
     ]);
     assert.deepEqual(repo2.executeReadOnlyQuery('SELECT * FROM v_timeline'), []);
-
-    // Empty test DB remains empty until seedIfEmpty() is explicitly called
-    const emptyCtx = createNodeSqliteDriver();
-    const emptyRepo = new OmniRepository(emptyCtx.driver);
-    assert.equal(emptyRepo.listLibraries().length, 0);
-    assert.equal(emptyRepo.listTimelinePosts().length, 0);
   });
 
   it('enforces ON DELETE CASCADE on timeline_entry_links from both timeline_posts and entries', () => {
@@ -224,7 +136,11 @@ describe('1. Schema v1 -> v2 migration, idempotency, cascades & v_timeline view'
       rawInput: '级联测试动态',
       occurredDate: '2026-11-28',
     });
-    repo.linkEntryToTimelinePost(postId, entryId, 'referenced');
+    repo.applyTimelineOrganization(postId, {
+      narrative: '级联测试动态',
+      drafts: [],
+      referencedEntryIds: [entryId],
+    });
 
     const countLinks = () =>
       driver.getFirstSync<{ cnt: number }>(
@@ -236,12 +152,17 @@ describe('1. Schema v1 -> v2 migration, idempotency, cascades & v_timeline view'
     driver.runSync('DELETE FROM entries WHERE id = ?', [entryId]);
     assert.equal(countLinks(), 0, 'Deleting entry must cascade-delete timeline_entry_links');
 
-    const entry2 = repo.createEntry(
-      'daily_bills',
-      { title: '级联测试账单2', amount: 25, category: '餐饮美食', spent_at: '2026-11-28' },
-      { skipTimelineSync: true }
-    );
-    repo.linkEntryToTimelinePost(postId, entry2, 'created');
+    const orgRes = repo.applyTimelineOrganization(postId, {
+      narrative: '级联测试动态2',
+      drafts: [
+        {
+          librarySlug: 'daily_bills',
+          reason: '级联测试账单2',
+          data: { title: '级联测试账单2', amount: 25, category: '餐饮美食', spent_at: '2026-11-28' },
+        },
+      ],
+    });
+    const entry2 = orgRes.createdEntryIds[0];
     driver.runSync('DELETE FROM timeline_posts WHERE id = ?', [postId]);
     const remainingForPost = driver.getFirstSync<{ cnt: number }>(
       'SELECT COUNT(*) AS cnt FROM timeline_entry_links WHERE post_id = ?',
@@ -252,26 +173,21 @@ describe('1. Schema v1 -> v2 migration, idempotency, cascades & v_timeline view'
   });
 });
 
-describe('2. Default daily templates, library preferences & enabledOnly catalog filtering', () => {
-  it('seeds diary, enabled daily templates, disabled extension templates, and initial timelinePosts cleanly', () => {
+describe('2. Default daily templates, static on-demand extension catalog & library preferences', () => {
+  it('seeds ONLY 5 enabled daily libraries with clean everyday wording and installs extension templates on demand', () => {
     const { repo } = createSeededRepo();
     const libs = repo.listLibraries();
     const bySlug = new Map(libs.map((l) => [l.slug, l]));
 
-    assert.equal(libs.length, 8);
-    // Enabled daily templates
+    assert.equal(libs.length, 5);
     for (const slug of ['diary', 'my_assets', 'daily_bills', 'books', 'reading_logs']) {
       const lib = bySlug.get(slug);
       assert.ok(lib, `${slug} must be seeded`);
       assert.equal(lib.isEnabled, true, `${slug} must be enabled by default`);
       assert.equal(lib.autoSyncTimeline, true, `${slug} must have autoSyncTimeline=true`);
     }
-    // Disabled extension templates
     for (const slug of ['media_vault', 'med_cabinet', 'health_logs']) {
-      const lib = bySlug.get(slug);
-      assert.ok(lib, `${slug} must be seeded`);
-      assert.equal(lib.isEnabled, false, `${slug} must be disabled extension template by default`);
-      assert.equal(lib.autoSyncTimeline, true, `${slug} must have autoSyncTimeline=true`);
+      assert.equal(bySlug.has(slug), false, `${slug} must NOT be pre-seeded into DB`);
     }
 
     // Diary schema specifics
@@ -299,18 +215,28 @@ describe('2. Default daily templates, library preferences & enabledOnly catalog 
       ['card', 'calendar']
     );
 
-    // my_assets status options & photo
+    // my_assets clean everyday wording (no geek/equipment jargon)
     const assets = bySlug.get('my_assets')!;
     assert.equal(assets.icon, '🛍️');
     assert.equal(assets.name, '物品与购物');
+    assert.equal(assets.fields.find((f) => f.key === 'item_name')?.label, '物品名称');
+    assert.equal(assets.fields.find((f) => f.key === 'status')?.label, '使用状态');
     const statusOpts = assets.fields.find((f) => f.key === 'status')?.options?.map((o) => o.value);
-    assert.deepEqual(statusOpts, ['想买', '主力服役', '偶尔使用', '吃灰待出', '已出闲置']);
+    assert.deepEqual(statusOpts, ['想买', '常用中', '偶尔使用', '闲置待出', '已出闲置']);
+    const catOpts = assets.fields.find((f) => f.key === 'category')?.options?.map((o) => o.value);
+    assert.deepEqual(catOpts, ['数码电子', '服饰鞋包', '居家生活', '运动户外', '其他好物']);
+    assert.equal(assets.fields.find((f) => f.key === 'extra_spend')?.label, '后续配件/维护投入');
     assert.equal(assets.fields.find((f) => f.key === 'photo')?.type, 'image');
 
-    // daily_bills clarified description
+    // daily_bills clean description (no raw related_asset key) & relation label
     const bills = bySlug.get('daily_bills')!;
     assert.equal(bills.name, '消费记录');
-    assert.ok(bills.description.includes('related_asset'));
+    assert.equal(bills.description.includes('related_asset'), false);
+    assert.equal(bills.fields.find((f) => f.key === 'related_asset')?.label, '关联物品（配件/维护）');
+
+    // Default widgets use clean everyday titles
+    const widgetTitles = repo.listAllDashboardWidgets().map((w) => w.title);
+    assert.deepEqual(widgetTitles, ['消费累计支出', '物品净投入', '消费分类占比', '物品投入排行']);
 
     // Seeded timeline posts reference diary, reading_logs + books, bills, assets with 0 duplicate topic_sync
     const posts = repo.listTimelinePosts();
@@ -323,13 +249,54 @@ describe('2. Default daily templates, library preferences & enabledOnly catalog 
     assert.ok(linkedSlugs.has('daily_bills'));
     assert.ok(linkedSlugs.has('my_assets'));
 
-    // Catalog enabledOnly filtering & setLibraryPreferences
-    assert.equal(repo.getLibraryCatalogItems(false).length, 8);
-    assert.equal(repo.getLibraryCatalogItems(false, { enabledOnly: true }).length, 5);
+    // Static extension catalog: listAvailableExtensionTemplates & installExtensionTemplate
+    const availableBefore = repo.listAvailableExtensionTemplates();
+    assert.deepEqual(
+      availableBefore.map((t) => t.key),
+      ['media_vault', 'health_bundle']
+    );
 
-    repo.setLibraryPreferences('media_vault', { isEnabled: true });
+    const mediaInstalled = repo.installExtensionTemplate('media_vault');
+    assert.deepEqual(mediaInstalled, ['media_vault']);
     assert.equal(repo.getLibraryBySlug('media_vault')?.isEnabled, true);
-    assert.equal(repo.getLibraryCatalogItems(false, { enabledOnly: true }).length, 6);
+    assert.equal(repo.getLibraryBySlug('media_vault')?.autoSyncTimeline, true);
+    assert.equal(repo.listHydratedEntries('media_vault').length, 0, 'Installed extension template must have 0 fake sample entries');
+    assert.deepEqual(
+      repo.listAvailableExtensionTemplates().map((t) => t.key),
+      ['health_bundle']
+    );
+    // Re-installing already installed template is a no-op
+    assert.deepEqual(repo.installExtensionTemplate('media_vault'), []);
+
+    const healthInstalled = repo.installExtensionTemplate('health_bundle');
+    assert.deepEqual(healthInstalled, ['med_cabinet', 'health_logs']);
+    assert.equal(repo.listHydratedEntries('med_cabinet').length, 0);
+    assert.equal(repo.listHydratedEntries('health_logs').length, 0);
+    assert.equal(repo.listAvailableExtensionTemplates().length, 0);
+    assert.ok(
+      repo
+        .listLibraryRelations('med_cabinet')
+        .some((r) => r.sourceLibrarySlug === 'health_logs' && r.fieldKey === 'medicines'),
+      'Installing health_bundle must sync health_logs -> med_cabinet relation'
+    );
+
+    // Deleting one library in a multi-library bundle makes the bundle available again and re-install restores ONLY the missing library
+    repo.deleteLibrary('health_logs');
+    assert.deepEqual(
+      repo.listAvailableExtensionTemplates().map((t) => t.key),
+      ['health_bundle']
+    );
+    assert.deepEqual(repo.installExtensionTemplate('health_bundle'), ['health_logs']);
+
+    assert.throws(() => repo.installExtensionTemplate('unknown_pack'), /未找到扩展分类模板/);
+
+    // Preferences & enabledOnly catalog filtering
+    assert.equal(repo.getLibraryCatalogItems(false).length, 8);
+    assert.equal(repo.getLibraryCatalogItems(false, { enabledOnly: true }).length, 8);
+
+    repo.setLibraryPreferences('media_vault', { isEnabled: false });
+    assert.equal(repo.getLibraryBySlug('media_vault')?.isEnabled, false);
+    assert.equal(repo.getLibraryCatalogItems(false, { enabledOnly: true }).length, 7);
 
     repo.setLibraryPreferences('daily_bills', { autoSyncTimeline: false });
     assert.equal(repo.getLibraryBySlug('daily_bills')?.autoSyncTimeline, false);
@@ -340,6 +307,7 @@ describe('2. Default daily templates, library preferences & enabledOnly catalog 
 describe('3. Offline deterministic narrative generator & keySummary', () => {
   it('produces natural Chinese narratives for all built-in templates and custom libraries', () => {
     const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
     const diaryLib = repo.getLibraryBySlug('diary')!;
     const billsLib = repo.getLibraryBySlug('daily_bills')!;
     const assetsLib = repo.getLibraryBySlug('my_assets')!;
@@ -374,7 +342,7 @@ describe('3. Offline deterministic narrative generator & keySummary', () => {
       item_name: 'MacBook Pro',
       buy_price: 14999,
       buy_date: '2026-11-25',
-      status: '主力服役',
+      status: '常用中',
     });
     assert.equal(boughtRes.narrative, '入手了「MacBook Pro」（¥14999）');
     assert.equal(boughtRes.occurredDate, '2026-11-25');
@@ -460,6 +428,7 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
       { skipTimelineSync: true }
     );
 
+    const statsBefore = repo.getTimelineSummaryStats('2026-11-28');
     const postId = repo.createTimelinePost({
       rawInput: '早上喝了咖啡',
       images: ['images/img_01TIMELINEPHOTO.jpg'],
@@ -468,6 +437,12 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
       status: 'pending',
     });
     assert.equal(repo.countPendingTimelinePosts(), 1);
+    assert.deepEqual(repo.getTimelineSummaryStats('2026-11-28'), {
+      totalCount: statsBefore.totalCount + 1,
+      todayCount: statsBefore.todayCount + 1,
+      pendingCount: 1,
+      failedCount: 0,
+    });
     assert.ok(
       repo.collectReferencedImagePaths().has('images/img_01TIMELINEPHOTO.jpg'),
       'Timeline post images must be tracked by collectReferencedImagePaths'
@@ -479,22 +454,23 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
     });
     assert.equal(repo.getTimelinePostById(postId)?.errorMessage, '网络超时');
     assert.equal(repo.countPendingTimelinePosts(), 0);
+    assert.equal(repo.getTimelineSummaryStats('2026-11-28').failedCount, 1);
 
-    repo.updateTimelinePost(postId, {
+    repo.applyTimelineOrganization(postId, {
       narrative: '清晨喝了一杯超香的拿铁',
-      status: 'organized',
-      errorMessage: null,
+      drafts: [],
+      referencedEntryIds: [billId],
     });
     assert.equal(repo.getTimelinePostById(postId)?.errorMessage, null);
+    assert.equal(repo.getTimelineSummaryStats('2026-11-28').failedCount, 0);
 
-    repo.linkEntryToTimelinePost(postId, billId);
     let post = repo.getTimelinePostById(postId)!;
     assert.equal(post.links.length, 1);
     assert.equal(post.links[0].linkRole, 'referenced');
     assert.equal(post.links[0].keySummary, '¥35');
     assert.equal(post.links[0].entryTitle, '100% 现磨燕麦拿铁');
 
-    // Editing the underlying entry immediately updates live entryTitle & keySummary in timeline post
+    // Editing the underlying entry immediately updates live entryTitle & keySummary without overwriting source='timeline' narrative
     repo.updateEntry(billId, {
       title: '100% 冰博克拿铁',
       amount: 58,
@@ -502,6 +478,7 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
       spent_at: '2026-11-28',
     });
     post = repo.getTimelinePostById(postId)!;
+    assert.equal(post.narrative, '清晨喝了一杯超香的拿铁');
     assert.equal(post.links[0].entryTitle, '100% 冰博克拿铁');
     assert.equal(post.links[0].keySummary, '¥58');
 
@@ -819,7 +796,11 @@ describe('7. deleteTimelinePost protection & cross-layer undo snapshots', () => 
       rawInput: '另一条引用了同一书摘的动态',
       occurredDate: '2026-11-28',
     });
-    repo.linkEntryToTimelinePost(secondPostId, createdLogId, 'referenced');
+    repo.applyTimelineOrganization(secondPostId, {
+      narrative: '另一条引用了同一书摘的动态',
+      drafts: [],
+      referencedEntryIds: [createdLogId],
+    });
     assert.equal(repo.getTimelinePostById(secondPostId)?.links.length, 1);
     const delWithCrossLinkSnap = repo.deleteTimelinePost(postId, { deleteCreatedEntries: true })!;
     assert.equal(repo.getTimelinePostById(secondPostId)?.links.length, 0);
@@ -829,10 +810,11 @@ describe('7. deleteTimelinePost protection & cross-layer undo snapshots', () => 
   });
 });
 
-describe('8. Backup export/import round-trip (v2 and legacy v1 compatibility)', () => {
-  it('round-trips v2 backups with timeline posts, links & library prefs, and imports legacy v1 backups cleanly', () => {
+describe('8. Clean v2 backup export/import round-trip', () => {
+  it('round-trips clean v2 backups without write-only relation arrays and rejects legacy v1 backups', () => {
     const { repo } = createSeededRepo();
-    repo.setLibraryPreferences('media_vault', { isEnabled: true, autoSyncTimeline: false });
+    repo.installExtensionTemplate('media_vault');
+    repo.setLibraryPreferences('media_vault', { isEnabled: false, autoSyncTimeline: false });
     const customPostId = repo.createTimelinePost({
       rawInput: '备份测试原始文本',
       narrative: '备份测试正文',
@@ -843,9 +825,16 @@ describe('8. Backup export/import round-trip (v2 and legacy v1 compatibility)', 
 
     const v2Bundle = repo.exportBackupBundle();
     assert.equal(v2Bundle.version, 2);
+    assert.equal('libraryRelations' in v2Bundle, false, 'Write-only libraryRelations must not be exported');
+    assert.equal('relations' in v2Bundle, false, 'Write-only relations must not be exported');
     assert.ok(Array.isArray(v2Bundle.timelinePosts));
     assert.ok(Array.isArray(v2Bundle.timelineEntryLinks));
-    assert.ok(v2Bundle.timelinePosts!.some((p) => p.id === customPostId));
+    assert.ok(v2Bundle.timelinePosts.some((p) => p.id === customPostId));
+    assert.equal(
+      v2Bundle.libraries.some((l) => 'views_json' in l),
+      false,
+      'Exported libraries must not include views_json'
+    );
 
     // Import v2 into fresh repository
     const freshCtx = createNodeSqliteDriver();
@@ -857,56 +846,240 @@ describe('8. Backup export/import round-trip (v2 and legacy v1 compatibility)', 
     assert.ok(restoredCustom);
     assert.equal(restoredCustom.status, 'pending');
     assert.deepEqual(restoredCustom.images, ['images/img_01BACKUPTEST.jpg']);
-    assert.equal(freshRepo.getLibraryBySlug('media_vault')?.isEnabled, true);
+    assert.equal(freshRepo.getLibraryBySlug('media_vault')?.isEnabled, false);
     assert.equal(freshRepo.getLibraryBySlug('media_vault')?.autoSyncTimeline, false);
-    assert.equal(freshRepo.getLibraryBySlug('med_cabinet')?.isEnabled, false);
+    assert.equal(freshRepo.listLibraryRelations().length, repo.listLibraryRelations().length);
     assert.ok(freshRepo.executeReadOnlyQuery('SELECT * FROM v_timeline').length > 0);
 
-    // Construct legacy v1 backup (strip is_enabled, auto_sync_timeline, timelinePosts, timelineEntryLinks)
-    const legacyV1Bundle: FullBackupBundle = {
+    // Rejects legacy v1 backup payload cleanly
+    const legacyPayload = {
+      ...v2Bundle,
       version: 1,
-      exportedAt: v2Bundle.exportedAt,
-      libraries: v2Bundle.libraries.map((lib) => {
-        const clone = { ...lib };
-        delete clone.is_enabled;
-        delete clone.auto_sync_timeline;
-        return clone;
-      }),
-      libraryViews: v2Bundle.libraryViews,
-      libraryRelations: v2Bundle.libraryRelations,
-      entries: v2Bundle.entries,
-      relations: v2Bundle.relations,
-      widgets: v2Bundle.widgets,
-    };
+    } as unknown as FullBackupBundle;
+    assert.throws(() => freshRepo.importBackupBundle(legacyPayload), /仅支持 v2/);
+  });
+});
 
-    // Importing legacy v1 into a repo that currently has v2 timeline posts must wipe old timeline cleanly
-    freshRepo.importBackupBundle(legacyV1Bundle);
-    assert.equal(freshRepo.listTimelinePosts().length, 0);
-    assert.equal(freshRepo.getLibraryBySlug('med_cabinet')?.isEnabled, true);
-    assert.equal(freshRepo.getLibraryBySlug('media_vault')?.autoSyncTimeline, true);
-    assert.equal(freshRepo.listLibraries().length, 8);
-    assert.deepEqual(freshRepo.executeReadOnlyQuery('SELECT * FROM v_timeline'), []);
+describe('10. isEnabled leak closures & all 4 topic_sync edge fixes', () => {
+  it('filters disabled libraries by default across search, recent, child sections, backlinks & dashboard widgets', () => {
+    const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
 
-    // Legacy backup rows with explicit null values for is_enabled / auto_sync_timeline / show_on_home
-    // must safely default (instead of Number(null) === 0 disabling the library)
-    const nullColumnsV1Bundle: FullBackupBundle = {
-      ...legacyV1Bundle,
-      libraries: legacyV1Bundle.libraries.map((lib) => ({
-        ...lib,
-        is_enabled: null,
-        auto_sync_timeline: null,
-        show_on_home: null,
-      })),
-    };
-    freshRepo.importBackupBundle(nullColumnsV1Bundle);
-    const diaryAfterNull = freshRepo.getLibraryBySlug('diary')!;
-    const rlogsAfterNull = freshRepo.getLibraryBySlug('reading_logs')!;
-    assert.equal(diaryAfterNull.isEnabled, true);
-    assert.equal(diaryAfterNull.autoSyncTimeline, true);
-    assert.equal(diaryAfterNull.showOnHome, true);
-    assert.equal(rlogsAfterNull.isEnabled, true);
-    assert.equal(rlogsAfterNull.autoSyncTimeline, true);
-    assert.equal(rlogsAfterNull.showOnHome, false, 'Child library with null show_on_home defaults to false');
+    const medId = repo.createEntry(
+      'med_cabinet',
+      { med_name: '布洛芬缓释胶囊', purpose: '退烧止痛', stock_count: 12, expiry_date: '2027-06-01' },
+      { skipTimelineSync: true }
+    );
+    const healthLogId = repo.createEntry(
+      'health_logs',
+      { log_title: '发烧吃布洛芬打卡', log_date: '2026-11-28', medicines: [medId], dose_units: 1 },
+      { skipTimelineSync: true }
+    );
+    assert.ok(healthLogId);
+
+    // Disable med_cabinet & reading_logs & my_assets
+    repo.setLibraryPreferences('med_cabinet', { isEnabled: false });
+    repo.setLibraryPreferences('reading_logs', { isEnabled: false });
+    repo.setLibraryPreferences('my_assets', { isEnabled: false });
+
+    // 1. searchEntrySummaries defaults to enabledOnly=true
+    assert.equal(repo.searchEntrySummaries('布洛芬缓释胶囊').length, 0);
+    assert.equal(repo.searchEntrySummaries('布洛芬缓释胶囊', 30, { enabledOnly: false }).length, 1);
+
+    // 2. listRecentEntrySummaries defaults to enabledOnly=true
+    const recentEnabled = repo.listRecentEntrySummaries(20);
+    assert.equal(
+      recentEnabled.some((h) => h.librarySlug === 'med_cabinet' || h.librarySlug === 'reading_logs' || h.librarySlug === 'my_assets'),
+      false
+    );
+    const recentAll = repo.listRecentEntrySummaries(20, { enabledOnly: false });
+    assert.ok(recentAll.some((h) => h.id === medId));
+
+    // 3. listChildLibraries(enabledOnly) & listChildSectionsForEntry
+    assert.equal(repo.listChildLibraries('books').length, 1);
+    assert.equal(repo.listChildLibraries('books', { enabledOnly: true }).length, 0);
+    const lizhi = repo.listHydratedEntries('books')[0];
+    assert.equal(repo.listChildSectionsForEntry(lizhi.id, 'books').length, 0);
+    assert.equal(repo.listChildSectionsForEntry(lizhi.id, 'books', { enabledOnly: false }).length, 1);
+
+    // 4. listBacklinkGroupsForEntry filters disabled source libraries by default
+    repo.setLibraryPreferences('daily_bills', { isEnabled: false });
+    const sony = repo.listHydratedEntries('my_assets').find((a) => a.titleSummary.includes('Sony'))!;
+    assert.equal(repo.listBacklinkGroupsForEntry(sony.id).length, 0);
+    assert.equal(repo.listBacklinkGroupsForEntry(sony.id, undefined, { enabledOnly: false }).length, 1);
+
+    // 5. listAllDashboardWidgets filters disabled libraries & saveDashboardWidget does NOT auto-add stats view to disabled library
+    assert.equal(repo.listAllDashboardWidgets().length, 0, 'All 4 default widgets reference disabled my_assets or daily_bills');
+    assert.equal(repo.listAllDashboardWidgets({ enabledOnly: false }).length, 4);
+
+    assert.equal(
+      repo.getLibraryBySlug('med_cabinet')!.viewList.some((v) => v.viewType === 'stats'),
+      false
+    );
+    repo.saveDashboardWidget(
+      {
+        id: 'wdg_disabled_med',
+        title: '药箱计数',
+        chartType: 'kpi_number',
+        readonlySql: 'SELECT COUNT(*) AS cnt FROM v_med_cabinet',
+        yKey: 'cnt',
+        accentTone: 'rose',
+      },
+      'med_cabinet'
+    );
+    assert.equal(
+      repo.getLibraryBySlug('med_cabinet')!.viewList.some((v) => v.viewType === 'stats'),
+      false,
+      'saveDashboardWidget must NOT auto-add stats view to a disabled library'
+    );
+    assert.equal(
+      repo.listAllDashboardWidgets().some((w) => w.id === 'wdg_disabled_med'),
+      false,
+      'Widget for disabled library must be hidden when enabledOnly=true'
+    );
+  });
+
+  it('fixes all 4 topic_sync edge bugs: disabled guard, image carry-over, parent+child filter, live update & orphan cleanup/undo', () => {
+    const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('media_vault');
+    repo.setLibraryPreferences('media_vault', { isEnabled: false, autoSyncTimeline: true });
+
+    // Bug 1: Disabled library must NOT emit topic_sync timeline post even when autoSyncTimeline=true
+    const disabledMediaId = repo.createEntry('media_vault', {
+      work_title: '停用库电影',
+      media_type: '电影',
+      finished_date: '2026-11-28',
+    });
+    assert.equal(repo.listTimelinePostsForEntry(disabledMediaId).length, 0);
+
+    // Bug 2: createEntry extracts image fields into timeline_posts.images_json
+    const lizhi = repo.listHydratedEntries('books').find((b) => b.titleSummary === '长安的荔枝')!;
+    const rlogId = repo.createEntry('reading_logs', {
+      book: [lizhi.id],
+      read_date: '2026-11-28',
+      duration_min: 45,
+      end_page: 190,
+      note: '实拍书页金句',
+      page_photo: 'images/img_01BOOKPAGE.jpg',
+    });
+    const syncedPosts = repo.listTimelinePostsForEntry(rlogId);
+    assert.equal(syncedPosts.length, 1);
+    const syncPostId = syncedPosts[0].id;
+    assert.deepEqual(syncedPosts[0].images, ['images/img_01BOOKPAGE.jpg']);
+    assert.ok(syncedPosts[0].narrative.includes('45 分钟'));
+    assert.ok(syncedPosts[0].narrative.includes('第 190 页'));
+
+    // Bug 3: listTimelinePosts({ librarySlug: 'books' }) includes enabled child reading_logs topic_sync posts
+    const booksPosts = repo.listTimelinePosts({ librarySlug: 'books' });
+    assert.ok(
+      booksPosts.some((p) => p.id === syncPostId),
+      'Filtering Daily Timeline by parent library (books) must include synced child reading_logs posts'
+    );
+    // Disabling reading_logs excludes it from parent filter
+    repo.setLibraryPreferences('reading_logs', { isEnabled: false });
+    assert.equal(
+      repo.listTimelinePosts({ librarySlug: 'books' }).some((p) => p.id === syncPostId),
+      false
+    );
+    repo.setLibraryPreferences('reading_logs', { isEnabled: true });
+
+    // Bug 4a: updateEntry refreshes narrative, occurredDate & images on exclusive topic_sync post
+    repo.updateEntry(rlogId, {
+      book: [lizhi.id],
+      read_date: '2026-11-29',
+      duration_min: 60,
+      end_page: 210,
+      note: '读到高潮部分了',
+      page_photo: 'images/img_02UPDATEDPAGE.jpg',
+    });
+    const refreshedSync = repo.getTimelinePostById(syncPostId)!;
+    assert.equal(refreshedSync.occurredDate, '2026-11-29');
+    assert.ok(refreshedSync.narrative.includes('60 分钟'));
+    assert.ok(refreshedSync.narrative.includes('第 210 页'));
+    assert.ok(refreshedSync.narrative.includes('读到高潮部分了'));
+    assert.deepEqual(refreshedSync.images, ['images/img_02UPDATEDPAGE.jpg']);
+
+    // Bug 4b: deleteEntry deletes orphaned topic_sync post, protects image in snapshot, and undo restores post + link cleanly
+    const delSnapId = repo.deleteEntry(rlogId)!;
+    assert.ok(delSnapId);
+    assert.equal(repo.getHydratedEntryById(rlogId), null);
+    assert.equal(
+      repo.getTimelinePostById(syncPostId),
+      null,
+      'Deleting entry must clean up orphaned topic_sync post with 0 remaining links'
+    );
+    assert.ok(
+      repo.collectReferencedImagePaths().has('images/img_02UPDATEDPAGE.jpg'),
+      'Image in undoable entry_deleted snapshot must stay protected from GC'
+    );
+
+    repo.undoSnapshot(delSnapId);
+    assert.ok(repo.getHydratedEntryById(rlogId), 'Undoing deleteEntry must restore the entry');
+    const restoredSync = repo.getTimelinePostById(syncPostId);
+    assert.ok(restoredSync, 'Undoing deleteEntry must restore the deleted topic_sync post');
+    assert.equal(restoredSync.source, 'topic_sync');
+    assert.equal(restoredSync.occurredDate, '2026-11-29');
+    assert.deepEqual(restoredSync.images, ['images/img_02UPDATEDPAGE.jpg']);
+    assert.equal(restoredSync.links.length, 1);
+    assert.equal(restoredSync.links[0].entryId, rlogId);
+    assert.equal(restoredSync.links[0].linkRole, 'referenced');
+
+    // deleteLibrary also cleans orphaned topic_sync posts and restores them on undo
+    repo.deleteLibrary('reading_logs');
+    assert.equal(repo.getTimelinePostById(syncPostId), null);
+    const delLibSnap = repo.listSnapshots().find((s) => !s.undone && s.actionSummary.includes('阅读记录'))!;
+    assert.ok(delLibSnap);
+    repo.undoSnapshot(delLibSnap.id);
+    const restoredAfterLibUndo = repo.getTimelinePostById(syncPostId);
+    assert.ok(restoredAfterLibUndo);
+    assert.equal(restoredAfterLibUndo.links.length, 1);
+    assert.equal(restoredAfterLibUndo.links[0].entryId, rlogId);
+
+    // Extra edge checks:
+    // 1. Editing an entry without a date field preserves its original topic_sync occurredDate
+    const bookId = repo.createEntry('books', {
+      book_title: '置身事内',
+      author: '兰小欢',
+      status: '在读',
+    });
+    const bookSyncPost = repo.listTimelinePostsForEntry(bookId)[0];
+    assert.ok(bookSyncPost);
+    const origOccurredDate = bookSyncPost.occurredDate;
+    repo.updateEntry(bookId, {
+      book_title: '置身事内',
+      author: '兰小欢',
+      status: '已读完',
+    });
+    const updatedBookSync = repo.getTimelinePostById(bookSyncPost.id)!;
+    assert.equal(updatedBookSync.occurredDate, origOccurredDate);
+    assert.ok(updatedBookSync.narrative.includes('读完了《置身事内》'));
+
+    // 2. Deleting an entry linked to BOTH a topic_sync post and a user timeline post deletes ONLY the topic_sync post
+    const userTimelinePostId = repo.createTimelinePost({
+      rawInput: '顺手提到置身事内',
+      occurredDate: '2026-11-28',
+    });
+    repo.applyTimelineOrganization(userTimelinePostId, {
+      narrative: '今天复盘了《置身事内》的观点。',
+      drafts: [],
+      referencedEntryIds: [bookId],
+    });
+    const delBookSnap = repo.deleteEntry(bookId)!;
+    assert.equal(repo.getTimelinePostById(bookSyncPost.id), null, 'Orphaned topic_sync post must be deleted');
+    assert.ok(repo.getTimelinePostById(userTimelinePostId), 'User-authored timeline post must survive');
+    assert.equal(repo.getTimelinePostById(userTimelinePostId)?.links.length, 0);
+
+    repo.undoSnapshot(delBookSnap);
+    assert.ok(repo.getTimelinePostById(bookSyncPost.id));
+    assert.equal(repo.getTimelinePostById(bookSyncPost.id)?.links.length, 1);
+    assert.equal(repo.getTimelinePostById(userTimelinePostId)?.links.length, 1);
+
+    // 3. Shared extractRelativeImagePaths helper matches deduplicated image paths cleanly
+    assert.deepEqual(
+      extractRelativeImagePaths('{"a":"images/img_01ABC.jpg","b":"images/img_02DEF.png","c":"https://x.com/1.jpg"}'),
+      ['images/img_01ABC.jpg', 'images/img_02DEF.png']
+    );
+    assert.deepEqual(extractRelativeImagePaths(''), []);
   });
 });
 

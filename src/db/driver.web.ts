@@ -1,8 +1,8 @@
 import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js';
 import { sanitizeReadOnlySql, type SqlParam, type SyncSqlDriver } from './types';
 
-const FALLBACK_STORAGE_KEY = 'folio_sqlite_fallback_v1_b64';
-const IDB_NAME = 'folio_sqlite_store_v1';
+const FALLBACK_STORAGE_KEY = 'folio_sqlite_fallback_v2_b64';
+const IDB_NAME = 'folio_sqlite_store_v2';
 const IDB_STORE = 'database';
 const IDB_KEY = 'main';
 

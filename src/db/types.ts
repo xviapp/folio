@@ -115,3 +115,16 @@ export function sqlReferencesLibraryView(sql: string, slug: string): boolean {
 export function escapeLikePattern(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 }
+
+/**
+ * 匹配本地文档目录下持久化的相对图片路径（images/img_xxx.ext）
+ */
+export const RELATIVE_IMAGE_REGEX = /images\/img_[A-Z0-9]+\.[a-z0-9]+/gi;
+
+/**
+ * 从任意文本/JSON 字符串中提取全部本地相对图片路径
+ */
+export function extractRelativeImagePaths(text: string): string[] {
+  if (!text) return [];
+  return text.match(RELATIVE_IMAGE_REGEX) ?? [];
+}

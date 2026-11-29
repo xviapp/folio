@@ -1,12 +1,7 @@
 import type { ArchitectPlan } from '@/ai/schemas';
 import type { CommitDraftEntryItem } from '@/engine/capture-drafts';
-import { buildLocalTimelineNarrative } from '@/engine/timeline-narrative';
-import {
-  getDefaultViewLabel,
-  type DashboardWidget,
-  type LibraryBlueprint,
-  type LibraryViewType,
-} from '@/schema/view-dsl';
+import { buildLocalTimelineNarrative, extractEntryImages } from '@/engine/timeline-narrative';
+import type { DashboardWidget, LibraryBlueprint } from '@/schema/view-dsl';
 import { initCoreSchema } from './migrations';
 import type {
   AiSnapshotItem,
@@ -14,6 +9,7 @@ import type {
   ApplyTimelineOrganizationResult,
   ArchitectLibraryDiff,
   BacklinkGroupSection,
+  BuiltInExtensionTemplate,
   ChildLibrarySection,
   CreateTimelinePostInput,
   DetachedSourceRecord,
@@ -25,15 +21,14 @@ import type {
   LibraryRecord,
   LibraryRelationRecord,
   LibraryViewInput,
-  LibraryViewRecord,
   ListTimelinePostsOptions,
   SavedDashboardWidget,
   SnapshotUndoImpact,
-  TimelineLinkRole,
   TimelinePostRecord,
+  TimelineSummaryStats,
   UpdateTimelinePostPatch,
 } from './models';
-import { buildDefaultSeedBundle } from './seed-templates';
+import { buildDefaultSeedBundle, BUILT_IN_EXTENSION_TEMPLATES } from './seed-templates';
 import { exportBackupBundleFromDriver, importBackupBundleInternal } from './stores/backup';
 import { EntriesStore, getRelationFieldsSignature } from './stores/entries-store';
 import { LibrariesStore } from './stores/libraries-store';
@@ -43,6 +38,8 @@ import { WidgetsStore } from './stores/widgets-store';
 import { sqlReferencesLibraryView, type SyncSqlDriver } from './types';
 import { dropLibrarySqlView } from './view-compiler';
 
+export { BUILT_IN_EXTENSION_TEMPLATES } from './seed-templates';
+
 // 保持类型再导出以兼容现有引用与 Wave 2 调用
 export type {
   AiSnapshotItem,
@@ -51,6 +48,7 @@ export type {
   ArchitectFieldTypeChange,
   ArchitectLibraryDiff,
   BacklinkGroupSection,
+  BuiltInExtensionTemplate,
   ChildLibrarySection,
   CreateTimelinePostInput,
   EntrySearchHit,
@@ -71,6 +69,7 @@ export type {
   TimelinePostRecord,
   TimelinePostSource,
   TimelinePostStatus,
+  TimelineSummaryStats,
   UpdateTimelinePostPatch,
 } from './models';
 
@@ -112,7 +111,7 @@ export class OmniRepository {
   }
 
   /**
-   * 订阅核心数据变更（记录本结构、视图、条目、日常时间线、快照恢复等）；纯图表置顶/排序不会触发此订阅。
+   * 订阅核心数据变更（分类结构、视图、条目、日常时间线、快照恢复等）；纯图表置顶/排序不会触发此订阅。
    */
   subscribe(listener: ChangeListener): () => void {
     this.listeners.add(listener);
@@ -237,7 +236,7 @@ export class OmniRepository {
     this.notify();
   }
 
-  // ==================== 库、视图与表间关系 ====================
+  // ==================== 分类、扩展模板、视图与表间关系 ====================
 
   listLibraries(): LibraryRecord[] {
     return this.librariesStore.listLibraries();
@@ -247,16 +246,60 @@ export class OmniRepository {
     return this.librariesStore.getLibraryBySlug(slug);
   }
 
-  listLibraryViews(librarySlug: string): LibraryViewRecord[] {
-    return this.librariesStore.listLibraryViews(librarySlug);
-  }
-
   listLibraryRelations(librarySlug?: string): LibraryRelationRecord[] {
     return this.librariesStore.listLibraryRelations(librarySlug);
   }
 
-  listChildLibraries(parentSlug: string): LibraryRecord[] {
-    return this.librariesStore.listChildLibraries(parentSlug);
+  listChildLibraries(
+    parentSlug: string,
+    options?: { enabledOnly?: boolean }
+  ): LibraryRecord[] {
+    return this.librariesStore.listChildLibraries(parentSlug, options);
+  }
+
+  /**
+   * 返回尚未全部安装到本地数据库的内置扩展模板包列表
+   */
+  listAvailableExtensionTemplates(): BuiltInExtensionTemplate[] {
+    const installedSlugs = new Set(this.librariesStore.listLibraries().map((l) => l.slug));
+    return BUILT_IN_EXTENSION_TEMPLATES.filter((pack) =>
+      pack.libraries.some((bp) => !installedSlugs.has(bp.slug))
+    );
+  }
+
+  /**
+   * 按模板包 key 原子安装缺失的内置扩展分类（默认启用并开启自动同步时间线），返回新安装的 slug 列表
+   */
+  installExtensionTemplate(templateKey: string): string[] {
+    const pack = BUILT_IN_EXTENSION_TEMPLATES.find((t) => t.key === templateKey);
+    if (!pack) {
+      throw new Error(`未找到扩展分类模板: ${templateKey}`);
+    }
+    const installedSlugs: string[] = [];
+    this.runWriteTransaction(() => {
+      for (const bp of pack.libraries) {
+        if (this.librariesStore.getLibraryBySlug(bp.slug)) {
+          continue;
+        }
+        this.librariesStore.upsertLibraryInternal(
+          {
+            ...bp,
+            isEnabled: true,
+            autoSyncTimeline: true,
+          },
+          { skipRelationSync: true }
+        );
+        installedSlugs.push(bp.slug);
+      }
+      if (installedSlugs.length > 0) {
+        this.librariesStore.syncAllLibraryRelations();
+        this.librariesStore.invalidateCache();
+      }
+    });
+    if (installedSlugs.length > 0) {
+      this.notify('data');
+    }
+    return installedSlugs;
   }
 
   setLibraryPreferences(slug: string, prefs: LibraryPreferencesPatch): void {
@@ -267,7 +310,7 @@ export class OmniRepository {
   }
 
   /**
-   * 原子创建或更新库结构；支持在同一事务内同步写入显式 viewInputs，并在 relation 字段发生演进时自动补建 entry_relations 索引
+   * 原子创建或更新分类结构；支持在同一事务内同步写入显式 viewInputs，并在 relation 字段发生演进时自动补建 entry_relations 索引
    */
   upsertLibrary(bp: LibraryBlueprint, viewInputs?: LibraryViewInput[]): string {
     const id = this.runWriteTransaction(() => {
@@ -283,61 +326,6 @@ export class OmniRepository {
     });
     this.notify('data');
     return id;
-  }
-
-  saveLibraryViews(librarySlug: string, nextViews: LibraryViewInput[]): void {
-    this.runWriteTransaction(() => {
-      this.librariesStore.saveLibraryViewsInternal(librarySlug, nextViews);
-    });
-    this.notify('data');
-  }
-
-  addLibraryView(
-    librarySlug: string,
-    viewType: LibraryViewType,
-    name?: string,
-    config?: Record<string, unknown>
-  ): string {
-    const lib = this.getLibraryBySlug(librarySlug);
-    if (!lib) throw new Error(`记录本不存在: ${librarySlug}`);
-    const nextList: LibraryViewInput[] = [
-      ...lib.viewList.map((v) => ({
-        id: v.id,
-        name: v.name,
-        viewType: v.viewType,
-        config: v.config,
-      })),
-      {
-        name: name?.trim() || getDefaultViewLabel(viewType),
-        viewType,
-        config: config ?? this.librariesStore.buildDefaultConfigForViewType(lib, viewType),
-      },
-    ];
-    this.saveLibraryViews(librarySlug, nextList);
-    const updated = this.listLibraryViews(librarySlug);
-    return updated[updated.length - 1]?.id ?? '';
-  }
-
-  deleteLibraryView(viewId: string): void {
-    const row = this.driver.getFirstSync<{ library_id: string }>(
-      'SELECT library_id FROM library_views WHERE id = ?',
-      [viewId]
-    );
-    if (!row) return;
-    const lib = this.librariesStore.getLibraryById(row.library_id);
-    if (!lib) return;
-    if (lib.viewList.length <= 1) {
-      throw new Error('至少需要保留 1 个视图');
-    }
-    const remaining: LibraryViewInput[] = lib.viewList
-      .filter((v) => v.id !== viewId)
-      .map((v) => ({
-        id: v.id,
-        name: v.name,
-        viewType: v.viewType,
-        config: v.config,
-      }));
-    this.saveLibraryViews(lib.slug, remaining);
   }
 
   deleteLibrary(slug: string): void {
@@ -369,6 +357,21 @@ export class OmniRepository {
     }
 
     this.runWriteTransaction(() => {
+      let snapshotData: {
+        libName: string;
+        rawLib: Record<string, unknown>;
+        libViews: Array<Record<string, unknown>>;
+        libEntries: Array<Record<string, unknown>>;
+        matchedWidgets: Array<Record<string, unknown>>;
+        detachedChildLibraries: Array<{
+          id: string;
+          parent_slug: string | null;
+          show_on_home: number;
+        }>;
+        detachedSources: DetachedSourceRecord[];
+        detachedTimelineLinks: Array<Record<string, unknown>>;
+      } | null = null;
+
       if (rawLib) {
         const libId = String(rawLib.id);
         const libName = String(rawLib.name ?? slug);
@@ -405,17 +408,6 @@ export class OmniRepository {
 
         const detachedSources = this.entriesStore.detachReferencesToLibraryInternal(slug);
 
-        this.snapshotsStore.saveSnapshotInternal(`删除记录本「${libName}」`, {
-          kind: 'library_deleted',
-          library: rawLib,
-          libraryViews: libViews,
-          entries: libEntries,
-          widgets: matchedWidgets,
-          detachedChildLibraries,
-          detachedSources,
-          ...(detachedTimelineLinks.length > 0 ? { detachedTimelineLinks } : {}),
-        });
-
         for (const w of matchedWidgets) {
           this.driver.runSync('DELETE FROM dashboard_widgets WHERE id = ?', [String(w.id)]);
         }
@@ -426,11 +418,44 @@ export class OmniRepository {
             [slug]
           );
         }
+
+        snapshotData = {
+          libName,
+          rawLib,
+          libViews,
+          libEntries,
+          matchedWidgets,
+          detachedChildLibraries,
+          detachedSources,
+          detachedTimelineLinks,
+        };
       }
 
       dropLibrarySqlView(this.driver, slug);
       this.driver.runSync('DELETE FROM libraries WHERE slug = ?', [slug]);
       this.librariesStore.syncAllLibraryRelations();
+
+      if (snapshotData) {
+        const candidatePostIds = snapshotData.detachedTimelineLinks
+          .map((l) => String(l.post_id ?? ''))
+          .filter(Boolean);
+        const deletedTopicSyncPosts =
+          this.timelineStore.deleteOrphanedTopicSyncPostsInternal(candidatePostIds);
+
+        this.snapshotsStore.saveSnapshotInternal(`删除分类「${snapshotData.libName}」`, {
+          kind: 'library_deleted',
+          library: snapshotData.rawLib,
+          libraryViews: snapshotData.libViews,
+          entries: snapshotData.libEntries,
+          widgets: snapshotData.matchedWidgets,
+          detachedChildLibraries: snapshotData.detachedChildLibraries,
+          detachedSources: snapshotData.detachedSources,
+          ...(snapshotData.detachedTimelineLinks.length > 0
+            ? { detachedTimelineLinks: snapshotData.detachedTimelineLinks }
+            : {}),
+          ...(deletedTopicSyncPosts.length > 0 ? { deletedTopicSyncPosts } : {}),
+        });
+      }
     });
     this.notify();
   }
@@ -449,8 +474,13 @@ export class OmniRepository {
     return this.timelineStore.listTimelinePostsForEntry(entryId);
   }
 
+  getTimelineSummaryStats(todayDate?: string): TimelineSummaryStats {
+    return this.timelineStore.getTimelineSummaryStats(todayDate);
+  }
+
+  /** @deprecated 临时兼容垫片，待 Wave 2 切换到 getTimelineSummaryStats() 后移除 */
   countPendingTimelinePosts(): number {
-    return this.timelineStore.countPendingTimelinePosts();
+    return this.timelineStore.getTimelineSummaryStats().pendingCount;
   }
 
   createTimelinePost(input: CreateTimelinePostInput): string {
@@ -464,17 +494,6 @@ export class OmniRepository {
   updateTimelinePost(postId: string, patch: UpdateTimelinePostPatch): void {
     this.runWriteTransaction(() => {
       this.timelineStore.updateTimelinePostInternal(postId, patch);
-    });
-    this.notify('data');
-  }
-
-  linkEntryToTimelinePost(
-    postId: string,
-    entryId: string,
-    linkRole: TimelineLinkRole = 'referenced'
-  ): void {
-    this.runWriteTransaction(() => {
-      this.timelineStore.linkEntryToTimelinePostInternal(postId, entryId, linkRole);
     });
     this.notify('data');
   }
@@ -721,19 +740,21 @@ export class OmniRepository {
 
       if (!options?.skipTimelineSync) {
         const lib = this.librariesStore.getLibraryBySlug(librarySlug);
-        if (lib && lib.autoSyncTimeline) {
+        if (lib && lib.isEnabled && lib.autoSyncTimeline) {
           const saved = this.entriesStore.getEntryDataAndLinkedTitlesInternal(entryId);
           if (saved) {
             const { narrative, occurredDate } = buildLocalTimelineNarrative(
               lib,
               saved.data,
-              saved.linkedTitlesByField
+              saved.linkedTitlesByField,
+              saved.createdAt
             );
+            const images = extractEntryImages(lib, saved.data);
             const postId = this.timelineStore.createTimelinePostInternal(
               {
                 rawInput: '',
                 narrative,
-                images: [],
+                images,
                 occurredDate,
                 occurredAt: saved.createdAt,
                 status: 'organized',
@@ -755,6 +776,29 @@ export class OmniRepository {
   updateEntry(entryId: string, inputData: Record<string, unknown>): void {
     this.runWriteTransaction(() => {
       this.entriesStore.updateEntryInternal(entryId, inputData);
+
+      const syncPostIds =
+        this.timelineStore.listExclusiveTopicSyncPostIdsForEntryInternal(entryId);
+      if (syncPostIds.length > 0) {
+        const saved = this.entriesStore.getEntryDataAndLinkedTitlesInternal(entryId);
+        const lib = saved ? this.librariesStore.getLibraryById(saved.libraryId) : null;
+        if (saved && lib) {
+          const { narrative, occurredDate } = buildLocalTimelineNarrative(
+            lib,
+            saved.data,
+            saved.linkedTitlesByField,
+            saved.createdAt
+          );
+          const images = extractEntryImages(lib, saved.data);
+          for (const postId of syncPostIds) {
+            this.timelineStore.updateTimelinePostInternal(postId, {
+              narrative,
+              occurredDate,
+              images,
+            });
+          }
+        }
+      }
     });
     this.notify('data');
   }
@@ -764,6 +808,11 @@ export class OmniRepository {
     this.runWriteTransaction(() => {
       const deleted = this.entriesStore.deleteEntryWithDetachInternal(entryId);
       if (!deleted) return;
+      const candidatePostIds = deleted.detachedTimelineLinks
+        .map((l) => String(l.post_id ?? ''))
+        .filter(Boolean);
+      const deletedTopicSyncPosts =
+        this.timelineStore.deleteOrphanedTopicSyncPostsInternal(candidatePostIds);
       const title = String(deleted.entryRow.title_summary ?? '记录');
       snapshotId = this.snapshotsStore.saveSnapshotInternal(`删除记录「${title}」`, {
         kind: 'entry_deleted',
@@ -772,12 +821,14 @@ export class OmniRepository {
         ...(deleted.detachedTimelineLinks.length > 0
           ? { detachedTimelineLinks: deleted.detachedTimelineLinks }
           : {}),
+        ...(deletedTopicSyncPosts.length > 0 ? { deletedTopicSyncPosts } : {}),
       });
     });
     this.notify('data');
     return snapshotId;
   }
 
+  /** @deprecated 临时兼容垫片，待 Wave 2 移除 OmniCaptureModal 录入流后删除 */
   commitOmniDrafts(drafts: readonly CommitDraftEntryItem[], snapshotNote?: string): string[] {
     let createdIds: string[] = [];
     this.runWriteTransaction(() => {
@@ -793,20 +844,23 @@ export class OmniRepository {
     return createdIds;
   }
 
-  getEntryTitleMap(entryIds: string[]): Map<string, string> {
-    return this.entriesStore.getEntryTitleMap(entryIds);
-  }
-
   getEntrySummaryMap(entryIds: string[]): Map<string, { title: string; librarySlug: string }> {
     return this.entriesStore.getEntrySummaryMap(entryIds);
   }
 
-  searchEntrySummaries(query: string, limit = 30): EntrySearchHit[] {
-    return this.entriesStore.searchEntrySummaries(query, limit);
+  searchEntrySummaries(
+    query: string,
+    limit = 30,
+    options?: { enabledOnly?: boolean }
+  ): EntrySearchHit[] {
+    return this.entriesStore.searchEntrySummaries(query, limit, options);
   }
 
-  listRecentEntrySummaries(limit = 6): EntrySearchHit[] {
-    return this.entriesStore.listRecentEntrySummaries(limit);
+  listRecentEntrySummaries(
+    limit = 6,
+    options?: { enabledOnly?: boolean }
+  ): EntrySearchHit[] {
+    return this.entriesStore.listRecentEntrySummaries(limit, options);
   }
 
   listLatestEntryByLibrary(): Map<string, { title: string; updatedAt: number }> {
@@ -821,15 +875,20 @@ export class OmniRepository {
     return this.entriesStore.getHydratedEntryById(entryId);
   }
 
-  listChildSectionsForEntry(entryId: string, parentLibrarySlug: string): ChildLibrarySection[] {
-    return this.entriesStore.listChildSectionsForEntry(entryId, parentLibrarySlug);
+  listChildSectionsForEntry(
+    entryId: string,
+    parentLibrarySlug: string,
+    options?: { enabledOnly?: boolean }
+  ): ChildLibrarySection[] {
+    return this.entriesStore.listChildSectionsForEntry(entryId, parentLibrarySlug, options);
   }
 
   listBacklinkGroupsForEntry(
     entryId: string,
-    excludeLibrarySlugs?: Set<string>
+    excludeLibrarySlugs?: Set<string>,
+    options?: { enabledOnly?: boolean }
   ): BacklinkGroupSection[] {
-    return this.entriesStore.listBacklinkGroupsForEntry(entryId, excludeLibrarySlugs);
+    return this.entriesStore.listBacklinkGroupsForEntry(entryId, excludeLibrarySlugs, options);
   }
 
   listRelationCandidates(
@@ -850,12 +909,8 @@ export class OmniRepository {
 
   // ==================== 统计看板组件与只读查询 ====================
 
-  listDashboardWidgets(librarySlug?: string | null): DashboardWidget[] {
-    return this.widgetsStore.listDashboardWidgets(librarySlug);
-  }
-
-  listAllDashboardWidgets(): SavedDashboardWidget[] {
-    return this.widgetsStore.listAllDashboardWidgets();
+  listAllDashboardWidgets(options?: { enabledOnly?: boolean }): SavedDashboardWidget[] {
+    return this.widgetsStore.listAllDashboardWidgets(options);
   }
 
   listWidgetsForLibrary(slug: string): SavedDashboardWidget[] {

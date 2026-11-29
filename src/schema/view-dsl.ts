@@ -115,7 +115,7 @@ export const LibraryBlueprintSchema = z.object({
     .string()
     .regex(/^[a-z][a-z0-9_]*$/)
     .describe('英文蛇形唯一标识，如 daily_bills，系统将自动创建视图 v_daily_bills'),
-  name: z.string().min(1).describe('数据表中文名称，如 日常账单'),
+  name: z.string().min(1).describe('分类中文名称，如 消费记录'),
   description: z.string().default(''),
   icon: z.string().default('📦').describe('单个代表性 Emoji 图标'),
   color: AccentToneEnum.default('teal'),
@@ -124,27 +124,27 @@ export const LibraryBlueprintSchema = z.object({
     .regex(/^[a-z][a-z0-9_]*$/)
     .optional()
     .describe(
-      '可选：若为附属子记录本（如阅读记录归属书籍），填主记录本的英文 slug；独立主记录本省略此字段'
+      '可选：若为附属子分类（如阅读记录归属阅读书架），填主分类的英文 slug；独立主分类省略此字段'
     ),
   showOnHome: z
     .boolean()
     .optional()
-    .describe('是否在首页网格独立展示卡片；独立主表默认 true，附属子表建议填 false 收纳进主表内部'),
+    .describe('是否在专题页独立展示卡片；独立主分类默认 true，附属子分类建议填 false 收纳进主分类内部'),
   isEnabled: z
     .boolean()
     .optional()
-    .describe('是否启用该专题（默认 true；未启用的内置扩展模板不会显示在专题页与默认日常归档中）'),
+    .describe('是否启用该分类（默认 true；未启用的分类不会显示在专题页与默认日常归档中）'),
   autoSyncTimeline: z
     .boolean()
     .optional()
-    .describe('在该专题中直接新增记录时，是否自动同步生成一条日常时间线动态（默认 true）'),
+    .describe('在该分类中直接新增记录时，是否自动同步生成一条日常时间线动态（默认 true）'),
   fields: z.array(FieldDefSchema).min(1),
   viewList: z
     .array(LibraryViewBlueprintSchema)
     .min(1)
     .optional()
     .describe(
-      '按需决定的有序视图表现列表（落盘到独立 library_views 表）。只放该记录本真正需要的视图、自定义名称与先后顺序，不要硬塞无用画廊/日历/统计；纯清单类只放 1 项 card 即可'
+      '按需决定的有序视图表现列表（落盘到独立 library_views 表）。只放该分类真正需要的视图、自定义名称与先后顺序，不要硬塞无用画廊/日历/统计；纯清单类只放 1 项 card 即可'
     ),
   views: LibraryLayoutBundleSchema,
 });

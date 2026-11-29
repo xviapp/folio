@@ -80,16 +80,6 @@ export function parseBatchRefToken(token: string): ParsedBatchRef | null {
   return null;
 }
 
-export function parseDraftRefId(token: string): string | null {
-  const parsed = parseBatchRefToken(token);
-  return parsed?.kind === 'draft' ? parsed.draftId : null;
-}
-
-export function parsePrevRefIndex(token: string): number | null {
-  const parsed = parseBatchRefToken(token);
-  return parsed?.kind === 'prev' ? parsed.index : null;
-}
-
 export function isBatchRefToken(token: string): boolean {
   const trimmed = token.trim();
   return trimmed.startsWith(DRAFT_REF_PREFIX) || trimmed.startsWith(PREV_REF_PREFIX);

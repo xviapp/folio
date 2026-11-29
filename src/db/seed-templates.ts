@@ -1,6 +1,11 @@
 import { formatLocalDateOffset } from '@/engine/date';
 import type { DashboardWidget, LibraryBlueprint } from '@/schema/view-dsl';
-import type { TimelineLinkRole, TimelinePostSource, TimelinePostStatus } from './models';
+import type {
+  BuiltInExtensionTemplate,
+  TimelineLinkRole,
+  TimelinePostSource,
+  TimelinePostStatus,
+} from './models';
 
 const offsetDateStr = (daysOffset: number): string => formatLocalDateOffset(daysOffset);
 
@@ -144,24 +149,25 @@ export function buildDefaultSeedBundle(): SeedBundle {
     {
       slug: 'my_assets',
       name: '物品与购物',
-      description: '追踪长期持有物品与购物心愿单、购入价、后续配件投入、残值与真实日均持有成本',
+      description: '追踪长期持有物品与购物心愿单、购入价、后续配件维护投入、残值与真实日均持有成本',
       icon: '🛍️',
       color: 'teal',
       showOnHome: true,
       isEnabled: true,
       autoSyncTimeline: true,
       fields: [
-        { key: 'item_name', label: '装备名称', type: 'text', required: true },
+        { key: 'item_name', label: '物品名称', type: 'text', required: true },
         {
           key: 'category',
           label: '品类',
           type: 'select',
           required: true,
           options: [
-            { value: '影像器材', color: '#0d9488' },
-            { value: '生产力电脑', color: '#2563eb' },
-            { value: '居家健康', color: '#059669' },
-            { value: '掌机娱乐', color: '#d97706' },
+            { value: '数码电子', color: '#0d9488' },
+            { value: '服饰鞋包', color: '#2563eb' },
+            { value: '居家生活', color: '#059669' },
+            { value: '运动户外', color: '#d97706' },
+            { value: '其他好物', color: '#64748b' },
           ],
         },
         { key: 'buy_price', label: '购入价格', type: 'currency', required: true, unit: '元' },
@@ -169,21 +175,21 @@ export function buildDefaultSeedBundle(): SeedBundle {
         { key: 'buy_date', label: '购入日期', type: 'date', required: true },
         {
           key: 'status',
-          label: '服役状态',
+          label: '使用状态',
           type: 'select',
           required: true,
           options: [
             { value: '想买', color: '#2563eb' },
-            { value: '主力服役', color: '#059669' },
+            { value: '常用中', color: '#059669' },
             { value: '偶尔使用', color: '#d97706' },
-            { value: '吃灰待出', color: '#e11d48' },
+            { value: '闲置待出', color: '#e11d48' },
             { value: '已出闲置', color: '#64748b' },
           ],
         },
         { key: 'photo', label: '物品照片', type: 'image', required: false },
         {
           key: 'extra_spend',
-          label: '关联账单投入',
+          label: '后续配件/维护投入',
           type: 'rollup',
           required: false,
           unit: '元',
@@ -223,7 +229,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
             {
               fieldKey: 'status',
               operator: 'eq',
-              value: '吃灰待出',
+              value: '闲置待出',
               tone: 'warning',
               badgeText: '建议回血',
             },
@@ -241,7 +247,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
       slug: 'daily_bills',
       name: '消费记录',
       description:
-        '个人日常开销流水；related_asset 仅用于关联已有物品的后续配件、维修或耗材支出，购入物品主体请直接记在「物品与购物」以免重复计费',
+        '记录日常开销流水；仅在购买已有物品的后续配件、维修或耗材时关联对应物品，购入物品主体请直接记在「物品与购物」以免重复计费',
       icon: '🧾',
       color: 'amber',
       showOnHome: true,
@@ -277,7 +283,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
         { key: 'spent_at', label: '消费日期', type: 'date', required: true },
         {
           key: 'related_asset',
-          label: '关联装备资产',
+          label: '关联物品（配件/维护）',
           type: 'relation',
           required: false,
           relationConfig: {
@@ -484,182 +490,6 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
     },
-    {
-      slug: 'media_vault',
-      name: '影视游',
-      description: '观影、追剧与游戏通关海报墙，支持一句话补全简介与个人短评',
-      icon: '🎬',
-      color: 'blue',
-      showOnHome: true,
-      isEnabled: false,
-      autoSyncTimeline: true,
-      fields: [
-        { key: 'work_title', label: '作品名称', type: 'text', required: true },
-        { key: 'creator', label: '导演 / 制作人', type: 'text', required: false },
-        {
-          key: 'media_type',
-          label: '媒介类型',
-          type: 'select',
-          required: true,
-          options: [
-            { value: '电影', color: '#2563eb' },
-            { value: '剧集', color: '#d97706' },
-            { value: '游戏', color: '#059669' },
-            { value: '纪录片', color: '#0d9488' },
-          ],
-        },
-        { key: 'rating', label: '个人评分', type: 'rating', required: false },
-        { key: 'finished_date', label: '完成日期', type: 'date', required: false },
-        { key: 'cover_image', label: '海报封面', type: 'image', required: false },
-        { key: 'review_note', label: '短评随笔', type: 'text', required: false, multiline: true },
-      ],
-      views: {
-        card: {
-          titleFieldKey: 'work_title',
-          subtitleFieldKey: 'creator',
-          coverImageFieldKey: 'cover_image',
-          rightBadgeFieldKey: 'media_type',
-          footerMetricKeys: ['rating', 'finished_date'],
-          sortFieldKey: 'finished_date',
-          sortDir: 'desc',
-          highlightRules: [],
-        },
-        gallery: {
-          titleFieldKey: 'work_title',
-          subtitleFieldKey: 'creator',
-          coverImageFieldKey: 'cover_image',
-          badgeFieldKey: 'media_type',
-          ratingFieldKey: 'rating',
-        },
-        calendar: {
-          dateFieldKey: 'finished_date',
-          titleFieldKey: 'work_title',
-          metricFieldKey: 'rating',
-          tagFieldKey: 'media_type',
-        },
-      },
-    },
-    {
-      slug: 'med_cabinet',
-      name: '家庭药箱',
-      description: '药品库存与保质期预警，自动统计关联用药打卡次数',
-      icon: '💊',
-      color: 'rose',
-      showOnHome: true,
-      isEnabled: false,
-      autoSyncTimeline: true,
-      fields: [
-        { key: 'med_name', label: '药品名称', type: 'text', required: true },
-        {
-          key: 'purpose',
-          label: '主治分类',
-          type: 'select',
-          required: true,
-          options: [
-            { value: '退烧止痛', color: '#e11d48' },
-            { value: '抗敏鼻炎', color: '#2563eb' },
-            { value: '眼部护理', color: '#0d9488' },
-            { value: '日常营养', color: '#059669' },
-          ],
-        },
-        { key: 'stock_count', label: '剩余数量', type: 'number', required: true, unit: '粒/支' },
-        { key: 'expiry_date', label: '有效期至', type: 'date', required: true },
-        { key: 'dosage_tip', label: '用法用量备注', type: 'text', required: false },
-        {
-          key: 'days_to_expiry',
-          label: '距过期天数',
-          type: 'formula',
-          required: false,
-          unit: '天',
-          formulaExpr: 'DAYS_UNTIL(expiry_date)',
-        },
-        {
-          key: 'taken_count',
-          label: '累计服用次数',
-          type: 'rollup',
-          required: false,
-          unit: '次',
-          rollupConfig: {
-            relationFieldKey: 'reverse:health_logs.medicines',
-            targetFieldKey: 'dose_units',
-            fn: 'COUNT',
-          },
-        },
-      ],
-      views: {
-        card: {
-          titleFieldKey: 'med_name',
-          subtitleFieldKey: 'dosage_tip',
-          rightBadgeFieldKey: 'purpose',
-          footerMetricKeys: ['stock_count', 'days_to_expiry', 'taken_count'],
-          sortFieldKey: 'expiry_date',
-          sortDir: 'asc',
-          highlightRules: [
-            {
-              fieldKey: 'expiry_date',
-              operator: 'days_until_lt',
-              value: 30,
-              tone: 'danger',
-              badgeText: '30天内临期',
-            },
-            {
-              fieldKey: 'stock_count',
-              operator: 'lte',
-              value: 4,
-              tone: 'warning',
-              badgeText: '库存偏低',
-            },
-          ],
-        },
-        calendar: {
-          dateFieldKey: 'expiry_date',
-          titleFieldKey: 'med_name',
-          metricFieldKey: 'stock_count',
-          tagFieldKey: 'purpose',
-        },
-      },
-    },
-    {
-      slug: 'health_logs',
-      name: '健康与用药打卡',
-      description: '记录身体不适症状、睡眠精力与关联服药流水',
-      icon: '🩺',
-      color: 'emerald',
-      showOnHome: true,
-      isEnabled: false,
-      autoSyncTimeline: true,
-      fields: [
-        { key: 'log_title', label: '记录摘要', type: 'text', required: true },
-        { key: 'log_date', label: '日期', type: 'date', required: true },
-        {
-          key: 'medicines',
-          label: '服用药品',
-          type: 'relation',
-          required: false,
-          relationConfig: {
-            targetLibrarySlug: 'med_cabinet',
-            allowMultiple: true,
-          },
-        },
-        { key: 'dose_units', label: '单次剂量', type: 'number', required: false, unit: '粒/滴' },
-        { key: 'feeling_score', label: '体感状态分', type: 'rating', required: false },
-      ],
-      views: {
-        card: {
-          titleFieldKey: 'log_title',
-          subtitleFieldKey: 'log_date',
-          footerMetricKeys: ['dose_units', 'feeling_score'],
-          sortFieldKey: 'log_date',
-          sortDir: 'desc',
-          highlightRules: [],
-        },
-        calendar: {
-          dateFieldKey: 'log_date',
-          titleFieldKey: 'log_title',
-          metricFieldKey: 'feeling_score',
-        },
-      },
-    },
   ];
 
   const entriesBySlug: SeedBundle['entriesBySlug'] = {
@@ -692,44 +522,44 @@ export function buildDefaultSeedBundle(): SeedBundle {
         tempRef: 'asset_camera',
         data: {
           item_name: 'Sony A7C2 微单机身',
-          category: '影像器材',
+          category: '数码电子',
           buy_price: 13499,
           resale_value: 10800,
           buy_date: offsetDateStr(-240),
-          status: '主力服役',
+          status: '常用中',
         },
       },
       {
         tempRef: 'asset_mac',
         data: {
           item_name: 'MacBook Pro 14 M4',
-          category: '生产力电脑',
+          category: '数码电子',
           buy_price: 14999,
           resale_value: 11200,
           buy_date: offsetDateStr(-185),
-          status: '主力服役',
+          status: '常用中',
         },
       },
       {
         tempRef: 'asset_chair',
         data: {
           item_name: 'Aeron 人体工学椅',
-          category: '居家健康',
+          category: '居家生活',
           buy_price: 6800,
           resale_value: 4200,
           buy_date: offsetDateStr(-420),
-          status: '主力服役',
+          status: '常用中',
         },
       },
       {
         tempRef: 'asset_handheld',
         data: {
           item_name: '复古开源掌机 OLED',
-          category: '掌机娱乐',
+          category: '数码电子',
           buy_price: 1699,
           resale_value: 1150,
           buy_date: offsetDateStr(-95),
-          status: '吃灰待出',
+          status: '闲置待出',
         },
       },
     ],
@@ -868,82 +698,6 @@ export function buildDefaultSeedBundle(): SeedBundle {
         },
       },
     ],
-    media_vault: [
-      {
-        data: {
-          work_title: '机器人之梦 Robot Dreams',
-          creator: '巴勃罗·贝赫尔',
-          media_type: '电影',
-          rating: 5,
-          finished_date: offsetDateStr(-3),
-          cover_image: makePosterSvgDataUri('Robot Dreams', 'September · 无对白动画长片', '#1d4ed8', '#1e3a8a'),
-          review_note: '哪怕没有一句台词，重逢时隔窗共舞那段依然后劲十足。',
-        },
-      },
-      {
-        data: {
-          work_title: '小丑牌 Balatro',
-          creator: 'LocalThunk',
-          media_type: '游戏',
-          rating: 4,
-          finished_date: offsetDateStr(-1),
-          cover_image: makePosterSvgDataUri('Balatro', '策略构筑 · 时间黑洞', '#b45309', '#78350f'),
-          review_note: '简洁数值乘区设计教科书，非常适合通勤碎片时间来一局。',
-        },
-      },
-    ],
-    med_cabinet: [
-      {
-        tempRef: 'med_eyedrops',
-        data: {
-          med_name: '玻璃酸钠人工泪液（单支装）',
-          purpose: '眼部护理',
-          stock_count: 3,
-          expiry_date: offsetDateStr(16),
-          dosage_tip: '每次 1 滴，开封后当日用完',
-        },
-      },
-      {
-        tempRef: 'med_d3',
-        data: {
-          med_name: '维生素 D3 软胶囊 2000IU',
-          purpose: '日常营养',
-          stock_count: 48,
-          expiry_date: offsetDateStr(310),
-          dosage_tip: '随早餐每日 1 粒',
-        },
-      },
-      {
-        tempRef: 'med_allergy',
-        data: {
-          med_name: '氯雷他定片 10mg',
-          purpose: '抗敏鼻炎',
-          stock_count: 8,
-          expiry_date: offsetDateStr(190),
-          dosage_tip: '换季鼻炎发作睡前 1 片',
-        },
-      },
-    ],
-    health_logs: [
-      {
-        data: {
-          log_title: '熬夜写方案眼睛干涩滴眼药水 + 补 D3',
-          log_date: offsetDateStr(-2),
-          medicines: ['@ref:med_eyedrops', '@ref:med_d3'],
-          dose_units: 2,
-          feeling_score: 4,
-        },
-      },
-      {
-        data: {
-          log_title: '晨起补充维生素 D3',
-          log_date: offsetDateStr(0),
-          medicines: ['@ref:med_d3'],
-          dose_units: 1,
-          feeling_score: 5,
-        },
-      },
-    ],
   };
 
   const timelinePosts: SeedTimelinePost[] = [
@@ -1040,8 +794,8 @@ export function buildDefaultSeedBundle(): SeedBundle {
   const widgets: DashboardWidget[] = [
     {
       id: 'w_total_bills',
-      title: '账单累计支出',
-      subtitle: '全部账单合计',
+      title: '消费累计支出',
+      subtitle: '全部消费合计',
       chartType: 'kpi_number',
       readonlySql: 'SELECT ROUND(COALESCE(SUM(amount), 0), 2) AS total_spent FROM v_daily_bills',
       yKey: 'total_spent',
@@ -1050,7 +804,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
     },
     {
       id: 'w_asset_net',
-      title: '装备净投入',
+      title: '物品净投入',
       subtitle: '购入价减去预估残值',
       chartType: 'kpi_number',
       readonlySql: 'SELECT ROUND(COALESCE(SUM(buy_price - resale_value), 0), 0) AS net_cost FROM v_my_assets',
@@ -1060,8 +814,8 @@ export function buildDefaultSeedBundle(): SeedBundle {
     },
     {
       id: 'w_bills_by_cat',
-      title: '消费分类构成',
-      subtitle: '按分类查看支出占比',
+      title: '消费分类占比',
+      subtitle: '按分类查看支出构成',
       chartType: 'pie',
       readonlySql:
         'SELECT category AS label, ROUND(SUM(amount), 2) AS total FROM v_daily_bills GROUP BY category ORDER BY total DESC',
@@ -1072,8 +826,8 @@ export function buildDefaultSeedBundle(): SeedBundle {
     },
     {
       id: 'w_asset_compare',
-      title: '装备总投入排行',
-      subtitle: '含本体购入价与相关配件账单',
+      title: '物品投入排行',
+      subtitle: '含本体购入价与相关配件维护支出',
       chartType: 'bar',
       readonlySql: `SELECT
           a.item_name AS asset,
@@ -1092,3 +846,203 @@ export function buildDefaultSeedBundle(): SeedBundle {
 
   return { libraries, entriesBySlug, timelinePosts, widgets };
 }
+
+/**
+ * 静态按需扩展模板目录（不会预置进数据库，也不含假数据，用户按需一键启用时实时建表建视图）
+ */
+export const BUILT_IN_EXTENSION_TEMPLATES: readonly BuiltInExtensionTemplate[] = [
+  {
+    key: 'media_vault',
+    name: '影视游',
+    description: '记录看过的电影、剧集、纪录片与通关游戏，自带海报画廊与评分日历',
+    icon: '🎬',
+    color: 'blue',
+    libraries: [
+      {
+        slug: 'media_vault',
+        name: '影视游',
+        description: '观影、追剧与游戏通关海报墙，支持一句话补全简介与个人短评',
+        icon: '🎬',
+        color: 'blue',
+        showOnHome: true,
+        isEnabled: true,
+        autoSyncTimeline: true,
+        fields: [
+          { key: 'work_title', label: '作品名称', type: 'text', required: true },
+          { key: 'creator', label: '导演 / 制作人', type: 'text', required: false },
+          {
+            key: 'media_type',
+            label: '媒介类型',
+            type: 'select',
+            required: true,
+            options: [
+              { value: '电影', color: '#2563eb' },
+              { value: '剧集', color: '#d97706' },
+              { value: '游戏', color: '#059669' },
+              { value: '纪录片', color: '#0d9488' },
+            ],
+          },
+          { key: 'rating', label: '个人评分', type: 'rating', required: false },
+          { key: 'finished_date', label: '完成日期', type: 'date', required: false },
+          { key: 'cover_image', label: '海报封面', type: 'image', required: false },
+          { key: 'review_note', label: '短评随笔', type: 'text', required: false, multiline: true },
+        ],
+        views: {
+          card: {
+            titleFieldKey: 'work_title',
+            subtitleFieldKey: 'creator',
+            coverImageFieldKey: 'cover_image',
+            rightBadgeFieldKey: 'media_type',
+            footerMetricKeys: ['rating', 'finished_date'],
+            sortFieldKey: 'finished_date',
+            sortDir: 'desc',
+            highlightRules: [],
+          },
+          gallery: {
+            titleFieldKey: 'work_title',
+            subtitleFieldKey: 'creator',
+            coverImageFieldKey: 'cover_image',
+            badgeFieldKey: 'media_type',
+            ratingFieldKey: 'rating',
+          },
+          calendar: {
+            dateFieldKey: 'finished_date',
+            titleFieldKey: 'work_title',
+            metricFieldKey: 'rating',
+            tagFieldKey: 'media_type',
+          },
+        },
+      },
+    ],
+  },
+  {
+    key: 'health_bundle',
+    name: '家庭药箱与用药记录',
+    description: '管理常备药品库存与 30 天临期预警，联动用药打卡自动累计服用次数',
+    icon: '💊',
+    color: 'rose',
+    libraries: [
+      {
+        slug: 'med_cabinet',
+        name: '家庭药箱',
+        description: '药品库存与保质期预警，自动统计关联用药打卡次数',
+        icon: '💊',
+        color: 'rose',
+        showOnHome: true,
+        isEnabled: true,
+        autoSyncTimeline: true,
+        fields: [
+          { key: 'med_name', label: '药品名称', type: 'text', required: true },
+          {
+            key: 'purpose',
+            label: '主治分类',
+            type: 'select',
+            required: true,
+            options: [
+              { value: '退烧止痛', color: '#e11d48' },
+              { value: '抗敏鼻炎', color: '#2563eb' },
+              { value: '眼部护理', color: '#0d9488' },
+              { value: '日常营养', color: '#059669' },
+            ],
+          },
+          { key: 'stock_count', label: '剩余数量', type: 'number', required: true, unit: '粒/支' },
+          { key: 'expiry_date', label: '有效期至', type: 'date', required: true },
+          { key: 'dosage_tip', label: '用法用量备注', type: 'text', required: false },
+          {
+            key: 'days_to_expiry',
+            label: '距过期天数',
+            type: 'formula',
+            required: false,
+            unit: '天',
+            formulaExpr: 'DAYS_UNTIL(expiry_date)',
+          },
+          {
+            key: 'taken_count',
+            label: '累计服用次数',
+            type: 'rollup',
+            required: false,
+            unit: '次',
+            rollupConfig: {
+              relationFieldKey: 'reverse:health_logs.medicines',
+              targetFieldKey: 'dose_units',
+              fn: 'COUNT',
+            },
+          },
+        ],
+        views: {
+          card: {
+            titleFieldKey: 'med_name',
+            subtitleFieldKey: 'dosage_tip',
+            rightBadgeFieldKey: 'purpose',
+            footerMetricKeys: ['stock_count', 'days_to_expiry', 'taken_count'],
+            sortFieldKey: 'expiry_date',
+            sortDir: 'asc',
+            highlightRules: [
+              {
+                fieldKey: 'expiry_date',
+                operator: 'days_until_lt',
+                value: 30,
+                tone: 'danger',
+                badgeText: '30天内临期',
+              },
+              {
+                fieldKey: 'stock_count',
+                operator: 'lte',
+                value: 4,
+                tone: 'warning',
+                badgeText: '库存偏低',
+              },
+            ],
+          },
+          calendar: {
+            dateFieldKey: 'expiry_date',
+            titleFieldKey: 'med_name',
+            metricFieldKey: 'stock_count',
+            tagFieldKey: 'purpose',
+          },
+        },
+      },
+      {
+        slug: 'health_logs',
+        name: '健康与用药打卡',
+        description: '记录身体不适症状、睡眠精力与关联服药流水',
+        icon: '🩺',
+        color: 'emerald',
+        showOnHome: true,
+        isEnabled: true,
+        autoSyncTimeline: true,
+        fields: [
+          { key: 'log_title', label: '记录摘要', type: 'text', required: true },
+          { key: 'log_date', label: '日期', type: 'date', required: true },
+          {
+            key: 'medicines',
+            label: '服用药品',
+            type: 'relation',
+            required: false,
+            relationConfig: {
+              targetLibrarySlug: 'med_cabinet',
+              allowMultiple: true,
+            },
+          },
+          { key: 'dose_units', label: '单次剂量', type: 'number', required: false, unit: '粒/滴' },
+          { key: 'feeling_score', label: '体感状态分', type: 'rating', required: false },
+        ],
+        views: {
+          card: {
+            titleFieldKey: 'log_title',
+            subtitleFieldKey: 'log_date',
+            footerMetricKeys: ['dose_units', 'feeling_score'],
+            sortFieldKey: 'log_date',
+            sortDir: 'desc',
+            highlightRules: [],
+          },
+          calendar: {
+            dateFieldKey: 'log_date',
+            titleFieldKey: 'log_title',
+            metricFieldKey: 'feeling_score',
+          },
+        },
+      },
+    ],
+  },
+];

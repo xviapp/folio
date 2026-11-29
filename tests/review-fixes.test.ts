@@ -383,8 +383,22 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.equal(repo.listHydratedEntries('books').length, booksCountBefore);
 
     // 2. 逗号分隔的多选关联 ID：预览校验与入库提交共用拆分规则
-    const meds = repo.listHydratedEntries('med_cabinet');
-    assert.ok(meds.length >= 2);
+    repo.installExtensionTemplate('health_bundle');
+    const med1Id = repo.createEntry(
+      'med_cabinet',
+      { med_name: '玻璃酸钠人工泪液', purpose: '眼部护理', stock_count: 3, expiry_date: '2027-01-15' },
+      { skipTimelineSync: true }
+    );
+    const med2Id = repo.createEntry(
+      'med_cabinet',
+      { med_name: '维生素 D3', purpose: '日常营养', stock_count: 30, expiry_date: '2027-10-01' },
+      { skipTimelineSync: true }
+    );
+    const updatedLibMap = new Map(repo.listLibraries().map((l) => [l.slug, l]));
+    const meds = [
+      repo.getHydratedEntryById(med1Id)!.entry,
+      repo.getHydratedEntryById(med2Id)!.entry,
+    ];
     const commaDrafts = normalizeCaptureDrafts(
       [
         {
@@ -397,9 +411,9 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
           },
         },
       ],
-      libMap
+      updatedLibMap
     );
-    const refIds = collectReferencedExistingEntryIds(commaDrafts, libMap);
+    const refIds = collectReferencedExistingEntryIds(commaDrafts, updatedLibMap);
     assert.deepEqual(refIds, [meds[0].id, meds[1].id]);
     const summaryMap = repo.getEntrySummaryMap(refIds);
     const existingLibById = new Map<string, string>();
@@ -407,7 +421,7 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
       existingLibById.set(id, info.librarySlug);
     }
     assert.equal(
-      findDanglingDraftRelations(commaDrafts, libMap, { existingEntryLibraryById: existingLibById })
+      findDanglingDraftRelations(commaDrafts, updatedLibMap, { existingEntryLibraryById: existingLibById })
         .length,
       0
     );
@@ -843,9 +857,19 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
     assert.equal(repo.getHydratedEntryById(logId)?.entry.rawData.book, '手写书名文本');
 
     // 3. 多选顺序与关联表严格一致：[medA, medB] 删 medA 后立即撤销，data_json 与 forwardLinks 均为 [medA, medB]
-    const meds = repo.listHydratedEntries('med_cabinet');
-    assert.ok(meds.length >= 2);
-    const [medA, medB] = meds;
+    repo.installExtensionTemplate('health_bundle');
+    const medAId = repo.createEntry(
+      'med_cabinet',
+      { med_name: '玻璃酸钠滴眼液', purpose: '眼部护理', stock_count: 5, expiry_date: '2027-02-01' },
+      { skipTimelineSync: true }
+    );
+    const medBId = repo.createEntry(
+      'med_cabinet',
+      { med_name: '维生素 D3 胶囊', purpose: '日常营养', stock_count: 40, expiry_date: '2027-08-01' },
+      { skipTimelineSync: true }
+    );
+    const medA = repo.getHydratedEntryById(medAId)!.entry;
+    const medB = repo.getHydratedEntryById(medBId)!.entry;
     const healthId = repo.createEntry('health_logs', {
       log_title: '双药顺序测试',
       log_date: '2026-11-26',
@@ -929,6 +953,7 @@ describe('1. Quick-capture draft stable IDs, shared validation & strict relation
 describe('2. Schema editor config read/write helpers', () => {
   it('preserves expiry_date ASC sort, highlightRules, and calendar tagFieldKey when only renaming med_cabinet', () => {
     const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
     const libs = repo.listLibraries();
     const medLib = repo.getLibraryBySlug('med_cabinet');
     assert.ok(medLib);
@@ -986,15 +1011,39 @@ describe('2. Schema editor config read/write helpers', () => {
 
   it('preserves inherited sortDir on secondary card views when renaming library', () => {
     const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
+    const medInit = repo.getLibraryBySlug('med_cabinet')!;
     // 给药箱加一张省略 sortFieldKey / sortDir、继承默认有效期升序的次卡片视图
-    const secondCardId = repo.addLibraryView('med_cabinet', 'card', '精简清单', {
-      titleFieldKey: 'med_name',
-    });
-    assert.ok(secondCardId);
+    repo.upsertLibrary(
+      {
+        slug: medInit.slug,
+        name: medInit.name,
+        description: medInit.description,
+        icon: medInit.icon,
+        color: medInit.color,
+        fields: medInit.fields,
+        views: medInit.views,
+      },
+      [
+        ...medInit.viewList.map((v) => ({
+          id: v.id,
+          name: v.name,
+          viewType: v.viewType,
+          config: v.config,
+        })),
+        {
+          name: '精简清单',
+          viewType: 'card',
+          config: { titleFieldKey: 'med_name' },
+        },
+      ]
+    );
 
     const libs = repo.listLibraries();
     const medLib = repo.getLibraryBySlug('med_cabinet');
     assert.ok(medLib);
+    const secondCardId = medLib.viewList.find((v) => v.name === '精简清单')?.id;
+    assert.ok(secondCardId);
 
     const draft = buildInitialSchemaDraft(libs, medLib);
     draft.name = '常备药箱（已改名）';
@@ -1021,6 +1070,7 @@ describe('2. Schema editor config read/write helpers', () => {
 
   it('applies defaults only to newly added views and prunes deleted field references', () => {
     const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
     const libs = repo.listLibraries();
     const medLib = repo.getLibraryBySlug('med_cabinet');
     assert.ok(medLib);
@@ -1083,19 +1133,36 @@ describe('2. Schema editor config read/write helpers', () => {
     );
   });
 
-  it('saves library rename cleanly after adding a minimal card view and deleting the original primary card view', () => {
+  it('saves library rename cleanly after replacing primary card view with a minimal card view', () => {
     const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
     const medBefore = repo.getLibraryBySlug('med_cabinet');
     assert.ok(medBefore);
     const origPrimaryCard = medBefore.viewList.find((v) => v.viewType === 'card');
     assert.ok(origPrimaryCard);
 
-    // 添加仅含标题和底部指标的极简卡片，再删掉原主卡片
-    repo.addLibraryView('med_cabinet', 'card', '极简卡片', {
-      titleFieldKey: 'med_name',
-      footerMetricKeys: ['stock_count'],
-    });
-    repo.deleteLibraryView(origPrimaryCard.id);
+    // 用仅含标题和底部指标的极简卡片替换原主卡片
+    repo.upsertLibrary(
+      {
+        slug: medBefore.slug,
+        name: medBefore.name,
+        description: medBefore.description,
+        icon: medBefore.icon,
+        color: medBefore.color,
+        fields: medBefore.fields,
+        views: medBefore.views,
+      },
+      [
+        ...medBefore.viewList
+          .filter((v) => v.id !== origPrimaryCard.id)
+          .map((v) => ({ id: v.id, name: v.name, viewType: v.viewType, config: v.config })),
+        {
+          name: '极简卡片',
+          viewType: 'card',
+          config: { titleFieldKey: 'med_name', footerMetricKeys: ['stock_count'] },
+        },
+      ]
+    );
 
     const medAfterDel = repo.getLibraryBySlug('med_cabinet');
     assert.ok(medAfterDel);
@@ -1112,10 +1179,16 @@ describe('2. Schema editor config read/write helpers', () => {
     assert.ok(Array.isArray(saved.views.card.highlightRules));
   });
 
-  it('preserves inherited calendar metric and gallery cover/subtitle when view row has partial overrides and user only renames library', () => {
+  it('derives LibraryRecord.views purely from library_views without views_json column', () => {
     const { repo, driver } = createSeededRepo();
 
-    // 1. 阅读记录日历行仅显式配置 dateFieldKey，其余（metricFieldKey: duration_min）从库 views_json.calendar 继承
+    // 确认 libraries 表已彻底移除 views_json 双写列
+    const libCols = driver
+      .getAllSync<{ name: string }>('PRAGMA table_info(libraries)')
+      .map((c) => c.name);
+    assert.equal(libCols.includes('views_json'), false, 'libraries table must not contain legacy views_json column');
+
+    // 1. 阅读记录日历行仅配置 dateFieldKey 时，由 library_views 单源派生，不从旧列复活 metricFieldKey，但补齐必需 titleFieldKey
     const readingLogs = repo.getLibraryBySlug('reading_logs');
     assert.ok(readingLogs);
     const calView = readingLogs.viewList.find((v) => v.viewType === 'calendar');
@@ -1127,47 +1200,22 @@ describe('2. Schema editor config read/write helpers', () => {
     const reloadedRepo1 = new OmniRepository(driver);
     const partialLogLib = reloadedRepo1.getLibraryBySlug('reading_logs');
     assert.ok(partialLogLib);
-    assert.equal(partialLogLib.views.calendar?.metricFieldKey, 'duration_min');
-    assert.deepEqual(
-      partialLogLib.viewList.find((v) => v.id === calView.id)?.config,
-      { dateFieldKey: 'read_date' }
-    );
+    assert.equal(partialLogLib.views.calendar?.dateFieldKey, 'read_date');
+    assert.equal(partialLogLib.views.calendar?.titleFieldKey, 'note');
+    assert.equal(partialLogLib.views.calendar?.metricFieldKey, undefined);
 
-    const logDraft = buildInitialSchemaDraft(reloadedRepo1.listLibraries(), partialLogLib);
-    logDraft.name = '阅读记录（已改名）';
-    const logPayload = buildSchemaSavePayload(logDraft, partialLogLib);
-    reloadedRepo1.upsertLibrary(logPayload.blueprint, logPayload.viewInputs);
-
-    const savedLogs = reloadedRepo1.getLibraryBySlug('reading_logs');
-    assert.ok(savedLogs);
-    assert.equal(savedLogs.name, '阅读记录（已改名）');
-    assert.equal(
-      savedLogs.views.calendar?.metricFieldKey,
-      'duration_min',
-      'Renaming library must preserve inherited calendar metricFieldKey'
-    );
-
-    // 2. 书架画廊行仅显式配置 titleFieldKey，封面和副标题从库 views_json.gallery 继承
+    // 2. 重命名书架时完整保留 library_views 中画廊的 coverImageFieldKey 与 subtitleFieldKey
     const books = reloadedRepo1.getLibraryBySlug('books');
     assert.ok(books);
-    const galView = books.viewList.find((v) => v.viewType === 'gallery');
-    assert.ok(galView);
-    driver.runSync('UPDATE library_views SET config_json = ? WHERE id = ?', [
-      JSON.stringify({ titleFieldKey: 'book_title' }),
-      galView.id,
-    ]);
-    const reloadedRepo2 = new OmniRepository(driver);
-    const partialBooksLib = reloadedRepo2.getLibraryBySlug('books');
-    assert.ok(partialBooksLib);
-    assert.equal(partialBooksLib.views.gallery?.coverImageFieldKey, 'cover_image');
-    assert.equal(partialBooksLib.views.gallery?.subtitleFieldKey, 'author');
+    assert.equal(books.views.gallery?.coverImageFieldKey, 'cover_image');
+    assert.equal(books.views.gallery?.subtitleFieldKey, 'author');
 
-    const booksDraft = buildInitialSchemaDraft(reloadedRepo2.listLibraries(), partialBooksLib);
+    const booksDraft = buildInitialSchemaDraft(reloadedRepo1.listLibraries(), books);
     booksDraft.name = '我的书架';
-    const booksPayload = buildSchemaSavePayload(booksDraft, partialBooksLib);
-    reloadedRepo2.upsertLibrary(booksPayload.blueprint, booksPayload.viewInputs);
+    const booksPayload = buildSchemaSavePayload(booksDraft, books);
+    reloadedRepo1.upsertLibrary(booksPayload.blueprint, booksPayload.viewInputs);
 
-    const savedBooks = reloadedRepo2.getLibraryBySlug('books');
+    const savedBooks = reloadedRepo1.getLibraryBySlug('books');
     assert.ok(savedBooks);
     assert.equal(savedBooks.name, '我的书架');
     assert.equal(savedBooks.views.gallery?.coverImageFieldKey, 'cover_image');
@@ -1228,28 +1276,28 @@ describe('3. Scoped repository notifications for widget operations', () => {
 
     repo.saveDashboardWidget(
       {
-        id: 'wdg_test_med_1',
-        title: '药箱库存数',
+        id: 'wdg_test_books_1',
+        title: '藏书总数',
         chartType: 'kpi_number',
-        readonlySql: 'SELECT COUNT(*) AS cnt FROM v_med_cabinet',
+        readonlySql: 'SELECT COUNT(*) AS cnt FROM v_books',
         yKey: 'cnt',
-        accentTone: 'rose',
+        accentTone: 'teal',
       },
-      'med_cabinet'
+      'books'
     );
     assert.equal(dataNotifyCount, 1);
     assert.equal(widgetNotifyCount, 4);
 
     repo.saveDashboardWidget(
       {
-        id: 'wdg_test_med_2',
-        title: '药箱总库存量',
+        id: 'wdg_test_books_2',
+        title: '藏书总页数',
         chartType: 'kpi_number',
-        readonlySql: 'SELECT SUM(stock_count) AS total FROM v_med_cabinet',
+        readonlySql: 'SELECT SUM(total_pages) AS total FROM v_books',
         yKey: 'total',
-        accentTone: 'rose',
+        accentTone: 'teal',
       },
-      'med_cabinet'
+      'books'
     );
     assert.equal(dataNotifyCount, 1);
     assert.equal(widgetNotifyCount, 5);
@@ -1262,6 +1310,17 @@ describe('3. Scoped repository notifications for widget operations', () => {
 describe('4. Library filter and sort rules', () => {
   it('deduplicates sort options by (field, direction) and keeps view_default vs updated_desc distinct', () => {
     const { repo, driver } = createSeededRepo();
+    repo.installExtensionTemplate('health_bundle');
+    repo.createEntry(
+      'med_cabinet',
+      { med_name: '滴眼液', purpose: '眼部护理', stock_count: 3, expiry_date: '2026-12-15' },
+      { skipTimelineSync: true }
+    );
+    repo.createEntry(
+      'med_cabinet',
+      { med_name: '维生素 D3', purpose: '日常营养', stock_count: 48, expiry_date: '2027-09-20' },
+      { skipTimelineSync: true }
+    );
     const medLib = repo.getLibraryBySlug('med_cabinet');
     assert.ok(medLib);
 
@@ -1277,7 +1336,7 @@ describe('4. Library filter and sort rules', () => {
       'Opposite direction (expiry_date desc) must remain available when default is asc'
     );
 
-    // 账单默认按 spent_at desc：同字段同方向应去重，不再重复出现 date_desc
+    // 消费记录默认按 spent_at desc：同字段同方向应去重，不再重复出现 date_desc
     const billsLib = repo.getLibraryBySlug('daily_bills');
     assert.ok(billsLib);
     const billsSortOptions = getLibrarySortOptions(billsLib);
@@ -1331,16 +1390,16 @@ describe('4. Library filter and sort rules', () => {
     const rawAssets = repo.listHydratedEntries('my_assets');
     assert.ok(rawAssets.length >= 2);
 
-    // 卡片 1 按 status 筛选「吃灰待出」
+    // 卡片 1 按 status 筛选「闲置待出」
     const view1Res = filterAndSortLibraryEntries({
       entries: rawAssets,
       library: assetsLib,
       cardConfig: { rightBadgeFieldKey: 'status' },
-      selectedFilter: { fieldKey: 'status', value: '吃灰待出' },
+      selectedFilter: { fieldKey: 'status', value: '闲置待出' },
       sortMode: 'view_default',
     });
     assert.equal(view1Res.primaryFilterField?.key, 'status');
-    assert.equal(view1Res.activeFilterValue, '吃灰待出');
+    assert.equal(view1Res.activeFilterValue, '闲置待出');
     assert.ok(view1Res.entries.length > 0 && view1Res.entries.length < rawAssets.length);
 
     // 切到按 category 筛选的卡片 2：旧 status 筛选值必须自动失效，完整保留全部资产记录
@@ -1348,7 +1407,7 @@ describe('4. Library filter and sort rules', () => {
       entries: rawAssets,
       library: assetsLib,
       cardConfig: { rightBadgeFieldKey: 'category' },
-      selectedFilter: { fieldKey: 'status', value: '吃灰待出' },
+      selectedFilter: { fieldKey: 'status', value: '闲置待出' },
       sortMode: 'view_default',
     });
     assert.equal(view2Res.primaryFilterField?.key, 'category');

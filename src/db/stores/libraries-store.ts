@@ -41,6 +41,44 @@ export class LibrariesStore {
     this.librariesBySlugCache = null;
   }
 
+  private deriveLayoutBundleFromViews(
+    viewList: readonly LibraryViewRecord[],
+    fields: readonly FieldDef[]
+  ): LibraryLayoutBundle {
+    const cardRow = viewList.find((v) => v.viewType === 'card');
+    const galleryRow = viewList.find((v) => v.viewType === 'gallery');
+    const calendarRow = viewList.find((v) => v.viewType === 'calendar');
+
+    const rawCard = (cardRow?.config ?? {}) as Partial<CardViewConfig>;
+    const card: CardViewConfig = {
+      ...rawCard,
+      titleFieldKey: rawCard.titleFieldKey || fields[0]?.key || '',
+      footerMetricKeys: Array.isArray(rawCard.footerMetricKeys) ? rawCard.footerMetricKeys : [],
+      sortDir: rawCard.sortDir === 'asc' ? 'asc' : 'desc',
+      highlightRules: Array.isArray(rawCard.highlightRules) ? rawCard.highlightRules : [],
+    };
+
+    const rawGallery = galleryRow?.config as Partial<GalleryViewConfig> | undefined;
+    const gallery: GalleryViewConfig | undefined = galleryRow
+      ? {
+          ...(rawGallery ?? {}),
+          titleFieldKey: rawGallery?.titleFieldKey || card.titleFieldKey,
+        }
+      : undefined;
+
+    const rawCalendar = calendarRow?.config as Partial<CalendarViewConfig> | undefined;
+    const calendar: CalendarViewConfig | undefined = calendarRow
+      ? {
+          ...(rawCalendar ?? {}),
+          dateFieldKey:
+            rawCalendar?.dateFieldKey ?? fields.find((f) => f.type === 'date')?.key ?? '',
+          titleFieldKey: rawCalendar?.titleFieldKey || card.titleFieldKey,
+        }
+      : undefined;
+
+    return { card, gallery, calendar };
+  }
+
   ensureCache(): LibrariesCacheSnapshot {
     if (this.librariesCache && this.librariesByIdCache && this.librariesBySlugCache) {
       return {
@@ -58,11 +96,10 @@ export class LibrariesStore {
       icon: string;
       color: AccentTone;
       parent_slug: string | null;
-      show_on_home: number | null;
-      is_enabled?: number | null;
-      auto_sync_timeline?: number | null;
+      show_on_home: number;
+      is_enabled: number;
+      auto_sync_timeline: number;
       fields_json: string;
-      views_json: string;
       updated_at: number;
       entry_count: number;
     }>(`
@@ -114,7 +151,6 @@ export class LibrariesStore {
 
     const list: LibraryRecord[] = rows.map((r) => {
       const fields = JSON.parse(r.fields_json) as FieldDef[];
-      const legacyBundle = JSON.parse(r.views_json) as LibraryLayoutBundle;
       const rawViewList = viewsByLibId.get(r.id) ?? [];
       const viewList: LibraryViewRecord[] =
         rawViewList.length > 0
@@ -125,7 +161,12 @@ export class LibrariesStore {
                 libraryId: r.id,
                 name: DEFAULT_VIEW_LABELS.card,
                 viewType: 'card',
-                config: (legacyBundle.card ?? {}) as unknown as Record<string, unknown>,
+                config: {
+                  titleFieldKey: fields[0]?.key || '',
+                  footerMetricKeys: [],
+                  sortDir: 'desc',
+                  highlightRules: [],
+                },
                 sortOrder: 0,
                 isDefault: true,
                 createdAt: r.updated_at,
@@ -133,23 +174,7 @@ export class LibrariesStore {
               },
             ];
 
-      const cardRow = viewList.find((v) => v.viewType === 'card');
-      const galleryRow = viewList.find((v) => v.viewType === 'gallery');
-      const calendarRow = viewList.find((v) => v.viewType === 'calendar');
-
-      const mergedViews = this.buildCompleteLayoutBundle(
-        legacyBundle,
-        {
-          card: cardRow?.config as Partial<CardViewConfig> | undefined,
-          gallery: galleryRow?.config as Partial<GalleryViewConfig> | undefined,
-          calendar: calendarRow?.config as Partial<CalendarViewConfig> | undefined,
-        },
-        fields,
-        {
-          hasGallery: Boolean(galleryRow),
-          hasCalendar: Boolean(calendarRow),
-        }
-      );
+      const views = this.deriveLayoutBundleFromViews(viewList, fields);
 
       return {
         id: r.id,
@@ -159,12 +184,12 @@ export class LibrariesStore {
         icon: r.icon,
         color: r.color,
         parentLibrarySlug: r.parent_slug || null,
-        showOnHome: r.show_on_home == null ? !r.parent_slug : r.show_on_home !== 0,
-        isEnabled: r.is_enabled == null ? true : r.is_enabled !== 0,
-        autoSyncTimeline: r.auto_sync_timeline == null ? true : r.auto_sync_timeline !== 0,
+        showOnHome: r.show_on_home !== 0,
+        isEnabled: r.is_enabled !== 0,
+        autoSyncTimeline: r.auto_sync_timeline !== 0,
         fields,
         viewList,
-        views: mergedViews,
+        views,
         entryCount: Number(r.entry_count ?? 0),
         updatedAt: r.updated_at,
       };
@@ -210,10 +235,6 @@ export class LibrariesStore {
 
   getLibraryById(id: string): LibraryRecord | null {
     return this.ensureCache().byId.get(id) ?? null;
-  }
-
-  listLibraryViews(librarySlug: string): LibraryViewRecord[] {
-    return this.ensureCache().bySlug.get(librarySlug)?.viewList ?? [];
   }
 
   listLibraryRelations(librarySlug?: string): LibraryRelationRecord[] {
@@ -269,7 +290,10 @@ export class LibrariesStore {
     return result;
   }
 
-  listChildLibraries(parentSlug: string): LibraryRecord[] {
+  listChildLibraries(
+    parentSlug: string,
+    options?: { enabledOnly?: boolean }
+  ): LibraryRecord[] {
     const { list, bySlug, byId } = this.ensureCache();
     const parent = bySlug.get(parentSlug);
     if (!parent) return [];
@@ -279,103 +303,23 @@ export class LibrariesStore {
        WHERE target_library_id = ? AND relation_kind = 'parent_child'`,
       [parent.id]
     );
+    let children: LibraryRecord[];
     if (relRows.length > 0) {
       const idSet = new Set(relRows.map((r) => r.source_library_id));
       const matched = list.filter((l) => idSet.has(l.id) || l.parentLibrarySlug === parentSlug);
-      if (matched.length > 0) return matched;
-      return relRows.map((r) => byId.get(r.source_library_id)).filter(Boolean) as LibraryRecord[];
+      children =
+        matched.length > 0
+          ? matched
+          : (relRows.map((r) => byId.get(r.source_library_id)).filter(Boolean) as LibraryRecord[]);
+    } else {
+      children = list.filter((l) => l.parentLibrarySlug === parentSlug);
     }
-    return list.filter((l) => l.parentLibrarySlug === parentSlug);
+
+    return options?.enabledOnly ? children.filter((l) => l.isEnabled) : children;
   }
 
   syncAllLibraryRelations(): void {
     rebuildLibraryRelationsTable(this.driver, { clearFirst: true });
-  }
-
-  /**
-   * 统一构建完整的 LibraryLayoutBundle（供缓存水合、upsertLibrary 与 saveLibraryViews 共用）：
-   * 仅补齐 schema 必需键（如 card.footerMetricKeys / sortDir / highlightRules），绝不凭空注入已删除的可选字段。
-   */
-  private buildCompleteLayoutBundle(
-    baseBundle: Partial<LibraryLayoutBundle> | undefined,
-    overrides: {
-      card?: Partial<CardViewConfig>;
-      gallery?: Partial<GalleryViewConfig>;
-      calendar?: Partial<CalendarViewConfig>;
-    },
-    fields: readonly FieldDef[],
-    flags: { hasGallery: boolean; hasCalendar: boolean }
-  ): LibraryLayoutBundle {
-    const fallbackTitleKey = baseBundle?.card?.titleFieldKey || fields[0]?.key || '';
-    const rawCard: Partial<CardViewConfig> = {
-      ...(baseBundle?.card ?? {}),
-      ...(overrides.card ?? {}),
-    };
-    const card: CardViewConfig = {
-      ...rawCard,
-      titleFieldKey: rawCard.titleFieldKey || fallbackTitleKey,
-      footerMetricKeys: Array.isArray(rawCard.footerMetricKeys) ? rawCard.footerMetricKeys : [],
-      sortDir: rawCard.sortDir === 'asc' ? 'asc' : 'desc',
-      highlightRules: Array.isArray(rawCard.highlightRules) ? rawCard.highlightRules : [],
-    };
-
-    const gallery: GalleryViewConfig | undefined = flags.hasGallery
-      ? {
-          ...(baseBundle?.gallery ?? {}),
-          ...(overrides.gallery ?? {}),
-          titleFieldKey:
-            overrides.gallery?.titleFieldKey ||
-            baseBundle?.gallery?.titleFieldKey ||
-            card.titleFieldKey,
-        }
-      : undefined;
-
-    const calendar: CalendarViewConfig | undefined = flags.hasCalendar
-      ? {
-          ...(baseBundle?.calendar ?? {}),
-          ...(overrides.calendar ?? {}),
-          dateFieldKey:
-            overrides.calendar?.dateFieldKey ??
-            baseBundle?.calendar?.dateFieldKey ??
-            fields.find((f) => f.type === 'date')?.key ??
-            '',
-          titleFieldKey:
-            overrides.calendar?.titleFieldKey ||
-            baseBundle?.calendar?.titleFieldKey ||
-            card.titleFieldKey,
-        }
-      : undefined;
-
-    return { card, gallery, calendar };
-  }
-
-  buildDefaultConfigForViewType(
-    lib: LibraryRecord,
-    viewType: LibraryViewType
-  ): Record<string, unknown> {
-    const titleKey = lib.views.card.titleFieldKey || lib.fields[0]?.key || '';
-    if (viewType === 'card') {
-      return lib.views.card as unknown as Record<string, unknown>;
-    }
-    if (viewType === 'gallery') {
-      return {
-        titleFieldKey: titleKey,
-        subtitleFieldKey: lib.views.card.subtitleFieldKey,
-        coverImageFieldKey:
-          lib.views.card.coverImageFieldKey || lib.fields.find((f) => f.type === 'image')?.key,
-        badgeFieldKey: lib.views.card.rightBadgeFieldKey,
-        ratingFieldKey: lib.fields.find((f) => f.type === 'rating')?.key,
-      };
-    }
-    if (viewType === 'calendar') {
-      return {
-        dateFieldKey: lib.fields.find((f) => f.type === 'date')?.key || '',
-        titleFieldKey: titleKey,
-        metricFieldKey: lib.views.card.footerMetricKeys[0],
-        tagFieldKey: lib.views.card.rightBadgeFieldKey,
-      };
-    }
-    return {};
   }
 
   syncLibraryViewsFromBlueprint(
@@ -408,7 +352,7 @@ export class LibrariesStore {
       }
     }
 
-    // 若显式提供了有序 viewList（来自 AI 建筑师或手动编辑器），精准按该列表重建 library_views
+    // 若显式提供了有序 viewList（来自 AI 定制或手动编辑器），精准按该列表重建 library_views
     if (explicitViewList && explicitViewList.length > 0) {
       const titleKey = viewsBundle.card?.titleFieldKey || fieldsForDefaults?.[0]?.key || '';
       const fallbackImgKey =
@@ -434,8 +378,6 @@ export class LibrariesStore {
       const usedIds = new Set<string>();
       this.driver.runSync('DELETE FROM library_views WHERE library_id = ?', [libId]);
 
-      const resolvedConfigs = new Map<LibraryViewType, Record<string, unknown>>();
-
       explicitViewList.forEach((rawItem, idx) => {
         const item = rawItem as LibraryViewInput;
         const matchedById = item.id ? existingById.get(item.id) : undefined;
@@ -453,9 +395,6 @@ export class LibrariesStore {
                 ? (resolvedCalendar as unknown as Record<string, unknown>)
                 : {};
         const cfg = item.config ?? defaultCfg;
-        if (!resolvedConfigs.has(item.viewType)) {
-          resolvedConfigs.set(item.viewType, cfg);
-        }
 
         this.driver.runSync(
           `INSERT INTO library_views (id, library_id, name, view_type, config_json, sort_order, is_default, created_at, updated_at)
@@ -473,28 +412,6 @@ export class LibrariesStore {
           ]
         );
       });
-
-      const hasGallery = explicitViewList.some((v) => v.viewType === 'gallery');
-      const hasCalendar = explicitViewList.some((v) => v.viewType === 'calendar');
-      const syncedBundle = this.buildCompleteLayoutBundle(
-        {
-          card: viewsBundle.card,
-          gallery: hasGallery ? resolvedGallery : undefined,
-          calendar: hasCalendar ? resolvedCalendar : undefined,
-        },
-        {
-          card: resolvedConfigs.get('card') as Partial<CardViewConfig> | undefined,
-          gallery: resolvedConfigs.get('gallery') as Partial<GalleryViewConfig> | undefined,
-          calendar: resolvedConfigs.get('calendar') as Partial<CalendarViewConfig> | undefined,
-        },
-        fieldsForDefaults ?? [],
-        { hasGallery, hasCalendar }
-      );
-      this.driver.runSync('UPDATE libraries SET views_json = ?, updated_at = ? WHERE id = ?', [
-        JSON.stringify(syncedBundle),
-        now,
-        libId,
-      ]);
       return;
     }
 
@@ -584,7 +501,7 @@ export class LibrariesStore {
 
   ensureStatsViewForLibrary(libSlug: string): boolean {
     const libRow = this.driver.getFirstSync<{ id: string }>(
-      'SELECT id FROM libraries WHERE slug = ?',
+      'SELECT id FROM libraries WHERE slug = ? AND is_enabled = 1',
       [libSlug]
     );
     if (!libRow) return false;
@@ -617,65 +534,6 @@ export class LibrariesStore {
     return true;
   }
 
-  saveLibraryViewsInternal(librarySlug: string, nextViews: LibraryViewInput[]): void {
-    const lib = this.getLibraryBySlug(librarySlug);
-    if (!lib) throw new Error(`记录本不存在: ${librarySlug}`);
-    if (nextViews.length === 0) {
-      throw new Error('每个记录本至少需要保留 1 个视图');
-    }
-
-    const now = Date.now();
-    const existingById = new Map(lib.viewList.map((v) => [v.id, v]));
-    const existingByType = new Map(lib.viewList.map((v) => [v.viewType, v]));
-
-    this.driver.runSync('DELETE FROM library_views WHERE library_id = ?', [lib.id]);
-
-    const resolvedConfigs = new Map<LibraryViewType, Record<string, unknown>>();
-    nextViews.forEach((v, idx) => {
-      const prev = (v.id ? existingById.get(v.id) : undefined) ?? existingByType.get(v.viewType);
-      const cfg = v.config ?? prev?.config ?? this.buildDefaultConfigForViewType(lib, v.viewType);
-      if (!resolvedConfigs.has(v.viewType)) {
-        resolvedConfigs.set(v.viewType, cfg);
-      }
-      const id = v.id && existingById.has(v.id) ? v.id : createId('vw');
-      this.driver.runSync(
-        `INSERT INTO library_views (id, library_id, name, view_type, config_json, sort_order, is_default, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          lib.id,
-          v.name.trim() || getDefaultViewLabel(v.viewType),
-          v.viewType,
-          JSON.stringify(cfg),
-          idx,
-          idx === 0 ? 1 : 0,
-          prev?.createdAt ?? now,
-          now,
-        ]
-      );
-    });
-
-    const syncedBundle = this.buildCompleteLayoutBundle(
-      lib.views,
-      {
-        card: resolvedConfigs.get('card') as Partial<CardViewConfig> | undefined,
-        gallery: resolvedConfigs.get('gallery') as Partial<GalleryViewConfig> | undefined,
-        calendar: resolvedConfigs.get('calendar') as Partial<CalendarViewConfig> | undefined,
-      },
-      lib.fields,
-      {
-        hasGallery: resolvedConfigs.has('gallery'),
-        hasCalendar: resolvedConfigs.has('calendar'),
-      }
-    );
-    this.driver.runSync('UPDATE libraries SET views_json = ?, updated_at = ? WHERE id = ?', [
-      JSON.stringify(syncedBundle),
-      now,
-      lib.id,
-    ]);
-    this.invalidateCache();
-  }
-
   upsertLibraryInternal(
     bp: LibraryBlueprint,
     options?: {
@@ -689,16 +547,16 @@ export class LibrariesStore {
       id: string;
       sort_order: number;
       parent_slug: string | null;
-      show_on_home: number | null;
-      is_enabled: number | null;
-      auto_sync_timeline: number | null;
+      show_on_home: number;
+      is_enabled: number;
+      auto_sync_timeline: number;
     }>(
       'SELECT id, sort_order, parent_slug, show_on_home, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?',
       [bp.slug]
     );
 
     if (!existing && isReservedLibrarySlug(bp.slug)) {
-      throw new Error(`标识「${bp.slug}」为系统保留名称，不能用作记录本标识`);
+      throw new Error(`标识「${bp.slug}」为系统保留名称，不能用作分类标识`);
     }
 
     const id = existing ? existing.id : createId('lib');
@@ -746,7 +604,7 @@ export class LibrariesStore {
         : existing
           ? parentSlug && !existing.parent_slug
             ? 0
-            : Number(existing.show_on_home ?? 1)
+            : Number(existing.show_on_home)
           : parentSlug
             ? 0
             : 1;
@@ -757,7 +615,7 @@ export class LibrariesStore {
           ? 1
           : 0
         : existing
-          ? Number(existing.is_enabled ?? 1)
+          ? Number(existing.is_enabled)
           : 1;
 
     const autoSyncTimeline =
@@ -766,13 +624,13 @@ export class LibrariesStore {
           ? 1
           : 0
         : existing
-          ? Number(existing.auto_sync_timeline ?? 1)
+          ? Number(existing.auto_sync_timeline)
           : 1;
 
     if (existing) {
       this.driver.runSync(
         `UPDATE libraries
-         SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, views_json = ?, updated_at = ?
+         SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, updated_at = ?
          WHERE id = ?`,
         [
           bp.name,
@@ -784,15 +642,14 @@ export class LibrariesStore {
           isEnabled,
           autoSyncTimeline,
           JSON.stringify(normalizedFields),
-          JSON.stringify(bp.views),
           now,
           id,
         ]
       );
     } else {
       this.driver.runSync(
-        `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, views_json, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           bp.slug,
@@ -805,7 +662,6 @@ export class LibrariesStore {
           isEnabled,
           autoSyncTimeline,
           JSON.stringify(normalizedFields),
-          JSON.stringify(bp.views),
           order,
           now,
           now,
@@ -835,16 +691,16 @@ export class LibrariesStore {
       auto_sync_timeline: number;
     }>('SELECT id, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?', [slug]);
     if (!existing) {
-      throw new Error(`记录本不存在: ${slug}`);
+      throw new Error(`分类不存在: ${slug}`);
     }
     const nextIsEnabled =
-      prefs.isEnabled !== undefined ? (prefs.isEnabled ? 1 : 0) : Number(existing.is_enabled ?? 1);
+      prefs.isEnabled !== undefined ? (prefs.isEnabled ? 1 : 0) : Number(existing.is_enabled);
     const nextAutoSync =
       prefs.autoSyncTimeline !== undefined
         ? prefs.autoSyncTimeline
           ? 1
           : 0
-        : Number(existing.auto_sync_timeline ?? 1);
+        : Number(existing.auto_sync_timeline);
 
     this.driver.runSync(
       'UPDATE libraries SET is_enabled = ?, auto_sync_timeline = ?, updated_at = ? WHERE id = ?',
@@ -855,14 +711,12 @@ export class LibrariesStore {
 
   insertRawLibrary(l: Record<string, unknown>): void {
     const parentSlug = l.parent_slug ? String(l.parent_slug) : null;
-    const showOnHome =
-      l.show_on_home == null ? (parentSlug ? 0 : 1) : Number(l.show_on_home);
-    const isEnabled = l.is_enabled == null ? 1 : Number(l.is_enabled);
-    const autoSyncTimeline =
-      l.auto_sync_timeline == null ? 1 : Number(l.auto_sync_timeline);
+    const showOnHome = Number(l.show_on_home ?? (parentSlug ? 0 : 1));
+    const isEnabled = Number(l.is_enabled ?? 1);
+    const autoSyncTimeline = Number(l.auto_sync_timeline ?? 1);
     this.driver.runSync(
-      `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, views_json, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(l.id),
         String(l.slug),
@@ -875,7 +729,6 @@ export class LibrariesStore {
         isEnabled,
         autoSyncTimeline,
         String(l.fields_json),
-        String(l.views_json),
         Number(l.sort_order ?? 0),
         Number(l.created_at ?? Date.now()),
         Number(l.updated_at ?? Date.now()),

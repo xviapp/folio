@@ -26,7 +26,12 @@ import type {
   LibraryRecord,
   RawEntryRow,
 } from '../models';
-import { escapeLikePattern, type SqlParam, type SyncSqlDriver } from '../types';
+import {
+  escapeLikePattern,
+  extractRelativeImagePaths,
+  type SqlParam,
+  type SyncSqlDriver,
+} from '../types';
 import type { LibrariesStore } from './libraries-store';
 
 const SEARCHABLE_FIELD_TYPES = new Set<FieldType>([
@@ -39,11 +44,10 @@ const SEARCHABLE_FIELD_TYPES = new Set<FieldType>([
 ]);
 
 const ENTRY_QUERY_CHUNK_SIZE = 400;
-const RELATIVE_IMAGE_REGEX = /images\/img_[A-Z0-9]+\.[a-z0-9]+/gi;
 
 /**
- * 提取记录本字段定义中与 entry_relations 相关的规范化签名（与字段顺序无关），
- * 供结构变更与建库方案撤销判断是否真正需要重建 entry_relations。
+ * 提取分类字段定义中与 entry_relations 相关的规范化签名（与字段顺序无关），
+ * 供结构变更与定制方案撤销判断是否真正需要重建 entry_relations。
  */
 export function getRelationFieldsSignature(fields: readonly FieldDef[]): string {
   return JSON.stringify(
@@ -165,7 +169,7 @@ export class EntriesStore {
       const targetSlug = f.relationConfig?.targetLibrarySlug;
       const targetLib = targetSlug ? this.libraries.getLibraryBySlug(targetSlug) : null;
       if (targets.length > 0 && targetSlug && !targetLib) {
-        throw new Error(`关联字段「${f.label}」指向的目标记录本不存在: ${targetSlug}`);
+        throw new Error(`关联字段「${f.label}」指向的目标分类不存在: ${targetSlug}`);
       }
 
       targets.forEach((targetId, idx) => {
@@ -519,7 +523,7 @@ export class EntriesStore {
   ): string {
     const lib = this.libraries.getLibraryBySlug(librarySlug);
     if (!lib) {
-      throw new Error(`找不到数据表: ${librarySlug}`);
+      throw new Error(`找不到分类: ${librarySlug}`);
     }
 
     const validator = buildEntryPayloadValidator(lib.fields);
@@ -547,7 +551,7 @@ export class EntriesStore {
     if (!existing) throw new Error('记录不存在');
 
     const lib = this.libraries.getLibraryById(existing.library_id);
-    if (!lib) throw new Error('所属库不存在');
+    if (!lib) throw new Error('所属分类不存在');
 
     const validator = buildEntryPayloadValidator(lib.fields);
     const parsed = validator.parse(inputData) as Record<string, unknown>;
@@ -749,17 +753,19 @@ export class EntriesStore {
   }
 
   /**
-   * 读取单条已落盘记录的解析后数据、创建时间与正向关联标题映射（供专题新增自动同步时间线使用）
+   * 读取单条已落盘记录的所属分类、解析后数据、创建时间与正向关联标题映射（供专题同步时间线使用）
    */
   getEntryDataAndLinkedTitlesInternal(entryId: string): {
+    libraryId: string;
     data: Record<string, unknown>;
     createdAt: number;
     linkedTitlesByField: Record<string, string[]>;
   } | null {
-    const row = this.driver.getFirstSync<{ data_json: string; created_at: number }>(
-      'SELECT data_json, created_at FROM entries WHERE id = ?',
-      [entryId]
-    );
+    const row = this.driver.getFirstSync<{
+      library_id: string;
+      data_json: string;
+      created_at: number;
+    }>('SELECT library_id, data_json, created_at FROM entries WHERE id = ?', [entryId]);
     if (!row) return null;
 
     let data: Record<string, unknown> = {};
@@ -791,6 +797,7 @@ export class EntriesStore {
     }
 
     return {
+      libraryId: row.library_id,
       data,
       createdAt: Number(row.created_at ?? Date.now()),
       linkedTitlesByField,
@@ -873,65 +880,61 @@ export class EntriesStore {
     return map;
   }
 
-  /**
-   * 轻量批量读取条目 ID -> 标题映射（避免 UI 展示关联草稿时做全量水合）
-   */
-  getEntryTitleMap(entryIds: string[]): Map<string, string> {
-    const map = new Map<string, string>();
-    const uniqueIds = Array.from(new Set(entryIds.filter(Boolean)));
-    if (uniqueIds.length === 0) return map;
-
-    for (let i = 0; i < uniqueIds.length; i += ENTRY_QUERY_CHUNK_SIZE) {
-      const chunk = uniqueIds.slice(i, i + ENTRY_QUERY_CHUNK_SIZE);
-      const placeholders = chunk.map(() => '?').join(', ');
-      const rows = this.driver.getAllSync<{ id: string; title_summary: string }>(
-        `SELECT id, title_summary FROM entries WHERE id IN (${placeholders})`,
-        chunk
-      );
-      for (const r of rows) {
-        map.set(r.id, r.title_summary);
-      }
-    }
-    return map;
-  }
-
-  searchEntrySummaries(query: string, limit = 30): EntrySearchHit[] {
+  searchEntrySummaries(
+    query: string,
+    limit = 30,
+    options?: { enabledOnly?: boolean }
+  ): EntrySearchHit[] {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
+    const enabledOnly = options?.enabledOnly ?? true;
     const { byId } = this.libraries.ensureCache();
     const escaped = escapeLikePattern(trimmed.toLowerCase());
+    const sql = enabledOnly
+      ? `SELECT e.id, e.library_id, e.title_summary, e.updated_at
+         FROM entries e
+         JOIN libraries l ON l.id = e.library_id AND l.is_enabled = 1
+         WHERE e.search_text LIKE ? ESCAPE '\\'
+         ORDER BY e.updated_at DESC
+         LIMIT ?`
+      : `SELECT id, library_id, title_summary, updated_at
+         FROM entries
+         WHERE search_text LIKE ? ESCAPE '\\'
+         ORDER BY updated_at DESC
+         LIMIT ?`;
     const rows = this.driver.getAllSync<{
       id: string;
       library_id: string;
       title_summary: string;
       updated_at: number;
-    }>(
-      `SELECT id, library_id, title_summary, updated_at
-       FROM entries
-       WHERE search_text LIKE ? ESCAPE '\\'
-       ORDER BY updated_at DESC
-       LIMIT ?`,
-      [`%${escaped}%`, limit]
-    );
+    }>(sql, [`%${escaped}%`, limit]);
 
     return this.mapSummaryRowsToHits(rows, byId);
   }
 
-  listRecentEntrySummaries(limit = 6): EntrySearchHit[] {
+  listRecentEntrySummaries(
+    limit = 6,
+    options?: { enabledOnly?: boolean }
+  ): EntrySearchHit[] {
+    const enabledOnly = options?.enabledOnly ?? true;
     const { byId } = this.libraries.ensureCache();
+    const sql = enabledOnly
+      ? `SELECT e.id, e.library_id, e.title_summary, e.updated_at
+         FROM entries e
+         JOIN libraries l ON l.id = e.library_id AND l.is_enabled = 1
+         ORDER BY e.updated_at DESC
+         LIMIT ?`
+      : `SELECT id, library_id, title_summary, updated_at
+         FROM entries
+         ORDER BY updated_at DESC
+         LIMIT ?`;
     const rows = this.driver.getAllSync<{
       id: string;
       library_id: string;
       title_summary: string;
       updated_at: number;
-    }>(
-      `SELECT id, library_id, title_summary, updated_at
-       FROM entries
-       ORDER BY updated_at DESC
-       LIMIT ?`,
-      [limit]
-    );
+    }>(sql, [limit]);
 
     return this.mapSummaryRowsToHits(rows, byId);
   }
@@ -1055,9 +1058,14 @@ export class EntriesStore {
     };
   }
 
-  listChildSectionsForEntry(entryId: string, parentLibrarySlug: string): ChildLibrarySection[] {
+  listChildSectionsForEntry(
+    entryId: string,
+    parentLibrarySlug: string,
+    options?: { enabledOnly?: boolean }
+  ): ChildLibrarySection[] {
+    const enabledOnly = options?.enabledOnly ?? true;
     const { byId: allLibsById, bySlug: allLibsBySlug } = this.libraries.ensureCache();
-    const childLibs = this.libraries.listChildLibraries(parentLibrarySlug);
+    const childLibs = this.libraries.listChildLibraries(parentLibrarySlug, { enabledOnly });
     if (childLibs.length === 0) return [];
 
     const sections: ChildLibrarySection[] = [];
@@ -1116,8 +1124,10 @@ export class EntriesStore {
 
   listBacklinkGroupsForEntry(
     entryId: string,
-    excludeLibrarySlugs?: Set<string>
+    excludeLibrarySlugs?: Set<string>,
+    options?: { enabledOnly?: boolean }
   ): BacklinkGroupSection[] {
+    const enabledOnly = options?.enabledOnly ?? true;
     const { byId: allLibsById, bySlug: allLibsBySlug } = this.libraries.ensureCache();
 
     const rawRows = this.driver.getAllSync<RawEntryRow & { field_key: string }>(
@@ -1139,6 +1149,7 @@ export class EntriesStore {
     const filteredRows = rawRows.filter((row) => {
       const srcLib = allLibsById.get(row.library_id);
       if (!srcLib) return false;
+      if (enabledOnly && !srcLib.isEnabled) return false;
       if (excludeLibrarySlugs?.has(srcLib.slug)) return false;
       return true;
     });
@@ -1252,18 +1263,16 @@ export class EntriesStore {
       "SELECT data_json FROM entries WHERE data_json LIKE '%images/img_%'"
     );
     for (const r of entryRows) {
-      const matches = r.data_json.match(RELATIVE_IMAGE_REGEX);
-      if (matches) {
-        for (const m of matches) refs.add(m);
+      for (const m of extractRelativeImagePaths(r.data_json)) {
+        refs.add(m);
       }
     }
     const snapRows = this.driver.getAllSync<{ snapshot_json: string }>(
       "SELECT snapshot_json FROM ai_snapshots WHERE undone = 0 AND snapshot_json LIKE '%images/img_%'"
     );
     for (const r of snapRows) {
-      const matches = r.snapshot_json.match(RELATIVE_IMAGE_REGEX);
-      if (matches) {
-        for (const m of matches) refs.add(m);
+      for (const m of extractRelativeImagePaths(r.snapshot_json)) {
+        refs.add(m);
       }
     }
     return refs;

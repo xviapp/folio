@@ -15,9 +15,7 @@ export function exportBackupBundleFromDriver(driver: SyncSqlDriver): FullBackupB
     libraryViews: driver.getAllSync(
       'SELECT * FROM library_views ORDER BY library_id ASC, sort_order ASC'
     ),
-    libraryRelations: driver.getAllSync('SELECT * FROM library_relations ORDER BY created_at ASC'),
     entries: driver.getAllSync('SELECT * FROM entries ORDER BY created_at ASC'),
-    relations: driver.getAllSync('SELECT * FROM entry_relations'),
     widgets: driver.getAllSync('SELECT * FROM dashboard_widgets ORDER BY sort_order ASC'),
     timelinePosts: driver.getAllSync(
       'SELECT * FROM timeline_posts ORDER BY occurred_date DESC, occurred_at DESC, created_at DESC'
@@ -36,6 +34,18 @@ export function importBackupBundleInternal(
   timeline: TimelineStore,
   bundle: FullBackupBundle
 ): void {
+  if (
+    bundle.version !== 2 ||
+    !Array.isArray(bundle.libraries) ||
+    !Array.isArray(bundle.libraryViews) ||
+    !Array.isArray(bundle.entries) ||
+    !Array.isArray(bundle.widgets) ||
+    !Array.isArray(bundle.timelinePosts) ||
+    !Array.isArray(bundle.timelineEntryLinks)
+  ) {
+    throw new Error('备份文件格式不受支持（仅支持 v2 版本备份）');
+  }
+
   const oldLibs = driver.getAllSync<{ slug: string }>('SELECT slug FROM libraries');
   for (const l of oldLibs) {
     dropLibrarySqlView(driver, l.slug);
@@ -68,16 +78,12 @@ export function importBackupBundleInternal(
     widgets.insertRawWidget(w);
   }
 
-  if (Array.isArray(bundle.timelinePosts)) {
-    for (const p of bundle.timelinePosts) {
-      timeline.insertRawTimelinePost(p);
-    }
+  for (const p of bundle.timelinePosts) {
+    timeline.insertRawTimelinePost(p);
   }
 
-  if (Array.isArray(bundle.timelineEntryLinks)) {
-    for (const link of bundle.timelineEntryLinks) {
-      timeline.insertRawTimelineLinkIfValid(link);
-    }
+  for (const link of bundle.timelineEntryLinks) {
+    timeline.insertRawTimelineLinkIfValid(link);
   }
 
   libraries.syncAllLibraryRelations();
@@ -85,7 +91,7 @@ export function importBackupBundleInternal(
   ensureTimelineSqlView(driver);
   libraries.invalidateCache();
 
-  // 按库字段定义由 entries.data_json 统一重建 entry_relations 索引，确保字段值与索引严格一致
+  // 按分类字段定义由 entries.data_json 统一重建 entry_relations 索引，确保字段值与索引严格一致
   for (const lib of libraries.listLibraries()) {
     entries.syncLibraryEntryRelationsInternal(lib.id);
   }

@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS libraries (
   is_enabled INTEGER NOT NULL DEFAULT 1,
   auto_sync_timeline INTEGER NOT NULL DEFAULT 1,
   fields_json TEXT NOT NULL,
-  views_json TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -172,27 +171,11 @@ export function ensureTimelineSqlView(driver: SyncSqlDriver): void {
 }
 
 /**
- * 初始化核心 SQLite 表结构，幂等迁移 v1 -> v2 新增列与时间线表/视图，并更新 schema 版本号
+ * 初始化核心 SQLite v2 表结构、时间线视图并更新 schema 版本号
  */
 export function initCoreSchema(driver: SyncSqlDriver): void {
   driver.withTransactionSync(() => {
     driver.execSync(CORE_SCHEMA_SQL);
-
-    // 幂等补齐 v1 数据库 libraries 表缺失的新列
-    const libCols = new Set(
-      driver
-        .getAllSync<{ name: string }>('PRAGMA table_info(libraries)')
-        .map((c) => c.name)
-    );
-    if (!libCols.has('is_enabled')) {
-      driver.execSync('ALTER TABLE libraries ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1;');
-    }
-    if (!libCols.has('auto_sync_timeline')) {
-      driver.execSync(
-        'ALTER TABLE libraries ADD COLUMN auto_sync_timeline INTEGER NOT NULL DEFAULT 1;'
-      );
-    }
-
     ensureTimelineSqlView(driver);
 
     const row = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');

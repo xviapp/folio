@@ -4,6 +4,7 @@ import type { FieldDef, FieldType } from '@/schema/field-defs';
 import type {
   AccentTone,
   DashboardWidget,
+  LibraryBlueprint,
   LibraryLayoutBundle,
   LibraryViewType,
 } from '@/schema/view-dsl';
@@ -57,15 +58,31 @@ export interface LibraryRecord {
   fields: FieldDef[];
   /** 由独立 library_views 表驱动的按需视图列表（有序） */
   viewList: LibraryViewRecord[];
-  /** 兼容视图配置汇总（由 library_views 聚合生成） */
+  /** 由 library_views 派生生成的视图配置汇总 */
   views: LibraryLayoutBundle;
   entryCount: number;
   updatedAt: number;
 }
 
+export interface BuiltInExtensionTemplate {
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: AccentTone;
+  libraries: LibraryBlueprint[];
+}
+
 export interface LibraryPreferencesPatch {
   isEnabled?: boolean;
   autoSyncTimeline?: boolean;
+}
+
+export interface TimelineSummaryStats {
+  totalCount: number;
+  todayCount: number;
+  pendingCount: number;
+  failedCount: number;
 }
 
 export type TimelinePostStatus = 'pending' | 'processing' | 'organized' | 'failed';
@@ -216,16 +233,14 @@ export interface SavedDashboardWidget extends DashboardWidget {
 }
 
 export interface FullBackupBundle {
-  version: 1 | 2;
+  version: 2;
   exportedAt: string;
   libraries: Array<Record<string, unknown>>;
   libraryViews: Array<Record<string, unknown>>;
-  libraryRelations: Array<Record<string, unknown>>;
   entries: Array<Record<string, unknown>>;
-  relations: Array<Record<string, unknown>>;
   widgets: Array<Record<string, unknown>>;
-  timelinePosts?: Array<Record<string, unknown>>;
-  timelineEntryLinks?: Array<Record<string, unknown>>;
+  timelinePosts: Array<Record<string, unknown>>;
+  timelineEntryLinks: Array<Record<string, unknown>>;
 }
 
 export interface ArchitectFieldTypeChange {
@@ -288,6 +303,8 @@ export type SnapshotPayload =
       deferredSelfRestores?: DetachedSourceRecord[];
       /** 记录级联删除前关联该条目的时间线链接，撤销删除时同步还原 */
       detachedTimelineLinks?: Array<Record<string, unknown>>;
+      /** 删除条目后同步清理掉的孤儿 topic_sync 时间线动态，撤销删除时一并还原 */
+      deletedTopicSyncPosts?: Array<Record<string, unknown>>;
     }
   | {
       kind: 'library_deleted';
@@ -305,10 +322,12 @@ export type SnapshotPayload =
       deferredSelfRestores?: DetachedSourceRecord[];
       /** 记录级联删除前关联该库条目的时间线链接，撤销删库时同步还原 */
       detachedTimelineLinks?: Array<Record<string, unknown>>;
+      /** 删除分类后同步清理掉的孤儿 topic_sync 时间线动态，撤销删分类时一并还原 */
+      deletedTopicSyncPosts?: Array<Record<string, unknown>>;
     }
   | {
       kind: 'architect_plan';
-      /** 记录本次方案实际新建记录本的精确 ID，撤销时按 ID 核对身份，避免误删后来复用同 slug 新建的库 */
+      /** 记录本次方案实际新建分类的精确 ID，撤销时按 ID 核对身份，避免误删后来复用同 slug 新建的分类 */
       createdLibraries: Array<{ id: string; slug: string }>;
       previousLibraries: Array<Record<string, unknown>>;
       previousLibraryViews: Array<Record<string, unknown>>;

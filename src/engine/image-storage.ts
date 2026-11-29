@@ -4,6 +4,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 import { createId } from './id';
 
+export { extractRelativeImagePaths, RELATIVE_IMAGE_REGEX } from '@/db/types';
+
 const MAX_LONG_EDGE = 1600;
 const JPEG_QUALITY = 0.75;
 const IMAGES_SUBDIR = 'images';

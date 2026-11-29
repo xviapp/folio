@@ -12,13 +12,18 @@ import type {
   TimelinePostRecord,
   TimelinePostSource,
   TimelinePostStatus,
+  TimelineSummaryStats,
   UpdateTimelinePostPatch,
 } from '../models';
-import { escapeLikePattern, type SqlParam, type SyncSqlDriver } from '../types';
+import {
+  escapeLikePattern,
+  extractRelativeImagePaths,
+  type SqlParam,
+  type SyncSqlDriver,
+} from '../types';
 import type { LibrariesStore } from './libraries-store';
 
 const LINK_QUERY_CHUNK_SIZE = 400;
-const RELATIVE_IMAGE_REGEX = /images\/img_[A-Z0-9]+\.[a-z0-9]+/gi;
 
 function parseImagesJson(raw: string): string[] {
   if (!raw) return [];
@@ -163,15 +168,18 @@ export class TimelineStore {
     if (options?.librarySlug) {
       const lib = this.libraries.getLibraryBySlug(options.librarySlug);
       if (!lib) return [];
+      const childLibs = this.libraries.listChildLibraries(lib.slug, { enabledOnly: true });
+      const matchedLibIds = Array.from(new Set([lib.id, ...childLibs.map((c) => c.id)]));
+      const placeholders = matchedLibIds.map(() => '?').join(', ');
       conditions.push(
         `EXISTS (
            SELECT 1
            FROM timeline_entry_links tel
            JOIN entries e ON e.id = tel.entry_id
-           WHERE tel.post_id = p.id AND e.library_id = ?
+           WHERE tel.post_id = p.id AND e.library_id IN (${placeholders})
          )`
       );
-      params.push(lib.id);
+      params.push(...matchedLibIds);
     }
 
     const trimmedQuery = options?.searchQuery?.trim();
@@ -273,11 +281,78 @@ export class TimelineStore {
     return this.hydrateRows(rows);
   }
 
-  countPendingTimelinePosts(): number {
-    const row = this.driver.getFirstSync<{ cnt: number }>(
-      "SELECT COUNT(*) AS cnt FROM timeline_posts WHERE status = 'pending'"
+  getTimelineSummaryStats(todayDate = formatLocalDate()): TimelineSummaryStats {
+    const row = this.driver.getFirstSync<{
+      total_count: number;
+      today_count: number;
+      pending_count: number;
+      failed_count: number;
+    }>(
+      `SELECT
+         COUNT(*) AS total_count,
+         COALESCE(SUM(CASE WHEN occurred_date = ? THEN 1 ELSE 0 END), 0) AS today_count,
+         COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
+         COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count
+       FROM timeline_posts`,
+      [todayDate]
     );
-    return Number(row?.cnt ?? 0);
+    return {
+      totalCount: Number(row?.total_count ?? 0),
+      todayCount: Number(row?.today_count ?? 0),
+      pendingCount: Number(row?.pending_count ?? 0),
+      failedCount: Number(row?.failed_count ?? 0),
+    };
+  }
+
+  /**
+   * 查询仅关联指定单条目的 topic_sync 时间线动态 ID（供 updateEntry 同步刷新动态内容）
+   */
+  listExclusiveTopicSyncPostIdsForEntryInternal(entryId: string): string[] {
+    const rows = this.driver.getAllSync<{ id: string }>(
+      `SELECT p.id
+       FROM timeline_posts p
+       JOIN timeline_entry_links tel ON tel.post_id = p.id
+       WHERE p.source = 'topic_sync'
+         AND tel.entry_id = ?
+         AND NOT EXISTS (
+           SELECT 1
+           FROM timeline_entry_links other
+           WHERE other.post_id = p.id AND other.entry_id != ?
+         )`,
+      [entryId, entryId]
+    );
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * 清理已无任何关联条目的孤儿 topic_sync 时间线动态，返回被删原始行供撤销快照还原
+   */
+  deleteOrphanedTopicSyncPostsInternal(
+    candidatePostIds: readonly string[]
+  ): Array<Record<string, unknown>> {
+    const uniqueIds = Array.from(new Set(candidatePostIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return [];
+
+    const deletedPosts: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < uniqueIds.length; i += LINK_QUERY_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + LINK_QUERY_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const orphans = this.driver.getAllSync<Record<string, unknown>>(
+        `SELECT p.*
+         FROM timeline_posts p
+         WHERE p.id IN (${placeholders})
+           AND p.source = 'topic_sync'
+           AND NOT EXISTS (
+             SELECT 1 FROM timeline_entry_links tel WHERE tel.post_id = p.id
+           )`,
+        chunk
+      );
+      for (const postRow of orphans) {
+        this.driver.runSync('DELETE FROM timeline_posts WHERE id = ?', [String(postRow.id)]);
+        deletedPosts.push(postRow);
+      }
+    }
+    return deletedPosts;
   }
 
   createTimelinePostInternal(
@@ -428,9 +503,8 @@ export class TimelineStore {
       "SELECT images_json FROM timeline_posts WHERE images_json LIKE '%images/img_%'"
     );
     for (const r of rows) {
-      const matches = r.images_json.match(RELATIVE_IMAGE_REGEX);
-      if (matches) {
-        for (const m of matches) refs.add(m);
+      for (const m of extractRelativeImagePaths(r.images_json)) {
+        refs.add(m);
       }
     }
     return refs;

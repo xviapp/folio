@@ -26,36 +26,13 @@ export class WidgetsStore {
     private libraries: LibrariesStore
   ) {}
 
-  listDashboardWidgets(librarySlug?: string | null): DashboardWidget[] {
-    const rows = librarySlug
-      ? this.driver.getAllSync<RawWidgetRow>(
-          'SELECT * FROM dashboard_widgets WHERE library_slug = ? ORDER BY sort_order ASC, created_at ASC',
-          [librarySlug]
-        )
-      : this.driver.getAllSync<RawWidgetRow>(
-          'SELECT * FROM dashboard_widgets WHERE library_slug IS NULL ORDER BY sort_order ASC, created_at ASC'
-        );
-
-    return rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      subtitle: r.subtitle ?? undefined,
-      chartType: r.chart_type,
-      readonlySql: r.readonly_sql,
-      xKey: r.x_key ?? undefined,
-      yKey: r.y_key,
-      unitPrefix: r.unit_prefix ?? undefined,
-      unitSuffix: r.unit_suffix ?? undefined,
-      accentTone: r.accent_tone,
-    }));
-  }
-
-  listAllDashboardWidgets(): SavedDashboardWidget[] {
+  listAllDashboardWidgets(options?: { enabledOnly?: boolean }): SavedDashboardWidget[] {
+    const enabledOnly = options?.enabledOnly ?? true;
     const rows = this.driver.getAllSync<RawWidgetRow>(
       'SELECT * FROM dashboard_widgets ORDER BY sort_order ASC, created_at ASC'
     );
 
-    return rows.map((r) => ({
+    const mapped: SavedDashboardWidget[] = rows.map((r) => ({
       id: r.id,
       librarySlug: r.library_slug ?? null,
       title: r.title,
@@ -70,10 +47,32 @@ export class WidgetsStore {
       pinnedOverview: r.pinned_overview !== 0,
       sortOrder: Number(r.sort_order ?? 0),
     }));
+
+    if (!enabledOnly) {
+      return mapped;
+    }
+
+    const disabledSlugs = this.libraries
+      .listLibraries()
+      .filter((l) => !l.isEnabled)
+      .map((l) => l.slug);
+
+    if (disabledSlugs.length === 0) {
+      return mapped;
+    }
+
+    const disabledSlugSet = new Set(disabledSlugs);
+    return mapped.filter((w) => {
+      if (w.librarySlug && disabledSlugSet.has(w.librarySlug)) {
+        return false;
+      }
+      return !disabledSlugs.some((slug) => sqlReferencesLibraryView(w.readonlySql, slug));
+    });
   }
 
   listWidgetsForLibrary(slug: string): SavedDashboardWidget[] {
-    const all = this.listAllDashboardWidgets();
+    const lib = this.libraries.getLibraryBySlug(slug);
+    const all = this.listAllDashboardWidgets({ enabledOnly: lib ? lib.isEnabled : true });
     return all.filter(
       (w) => w.librarySlug === slug || sqlReferencesLibraryView(w.readonlySql, slug)
     );
@@ -114,10 +113,12 @@ export class WidgetsStore {
         Date.now(),
       ]
     );
-    // 图表落盘后，自动为相关记录本在 library_views 表中按需点亮「统计」视图
+    // 图表落盘后，仅为已启用的相关分类在 library_views 表中按需点亮「统计」视图
     let viewsChanged = false;
-    const allLibSlugs = this.driver.getAllSync<{ slug: string }>('SELECT slug FROM libraries');
-    for (const row of allLibSlugs) {
+    const enabledLibSlugs = this.driver.getAllSync<{ slug: string }>(
+      'SELECT slug FROM libraries WHERE is_enabled = 1'
+    );
+    for (const row of enabledLibSlugs) {
       if (row.slug === librarySlug || sqlReferencesLibraryView(w.readonlySql, row.slug)) {
         if (this.libraries.ensureStatsViewForLibrary(row.slug)) {
           viewsChanged = true;
@@ -145,7 +146,7 @@ export class WidgetsStore {
     if (neighborIdx < 0 || neighborIdx >= scopeIds.length) return false;
 
     const neighborId = scopeIds[neighborIdx];
-    const allIds = this.listAllDashboardWidgets().map((w) => w.id);
+    const allIds = this.listAllDashboardWidgets({ enabledOnly: false }).map((w) => w.id);
     const fromGlobal = allIds.indexOf(widgetId);
     const toGlobal = allIds.indexOf(neighborId);
     if (fromGlobal < 0 || toGlobal < 0) return false;
