@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   LayoutAnimation,
@@ -10,8 +10,6 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { runArchitectAgent } from '@/ai/agents';
-import { isAbortError } from '@/ai/deepseek-client';
 import { BasicSettingsTab } from '@/components/schema-editor/BasicSettingsTab';
 import {
   buildInitialSchemaDraft,
@@ -24,7 +22,7 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
 import { Palette, ToneMap } from '@/constants/design-tokens';
 import { VIEW_TYPE_META } from '@/constants/schema-meta';
-import { useRepository } from '@/context/omni-context';
+import { useOmniModalActions, useRepository } from '@/context/omni-context';
 import type { LibraryRecord } from '@/db/models';
 import { useSwipeablePager } from '@/hooks/useSwipeablePager';
 import type { FieldDef } from '@/schema/field-defs';
@@ -50,7 +48,7 @@ export function SchemaEditorModal({
   onDeleted,
 }: SchemaEditorModalProps) {
   const [headerTitle, setHeaderTitle] = useState(
-    existingLibrary ? `${existingLibrary.icon} 管理 · ${existingLibrary.name}` : '新建记录本'
+    existingLibrary ? `${existingLibrary.icon} 管理 · ${existingLibrary.name}` : '新建分类'
   );
   const sessionKey = `${existingLibrary?.slug ?? 'new'}::${defaultParentSlug ?? ''}`;
 
@@ -104,6 +102,7 @@ function SchemaEditorBody({
   onHeaderTitleChange: (title: string) => void;
 }) {
   const { repo, libraries } = useRepository();
+  const { openOmniCapture } = useOmniModalActions();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
 
@@ -111,25 +110,16 @@ function SchemaEditorBody({
     buildInitialSchemaDraft(libraries, existingLibrary, defaultParentSlug)
   );
   const [activeTabIndex, setActiveTabIndex] = useState(existingLibrary ? 1 : 0);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const title = existingLibrary
       ? `${draft.icon || existingLibrary.icon} 管理 · ${draft.name || existingLibrary.name}`
       : draft.name.trim()
         ? `${draft.icon || '📒'} ${draft.name.trim()}`
-        : '新建记录本';
+        : '新建分类';
     onHeaderTitleChange(title);
   }, [existingLibrary, draft.icon, draft.name, onHeaderTitleChange]);
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
 
   const initialTabKey = `${existingLibrary?.slug ?? 'new'}::${defaultParentSlug ?? ''}`;
   const {
@@ -291,37 +281,11 @@ function SchemaEditorBody({
     }));
   };
 
-  const handleAiAssist = async () => {
-    if (!repo || !aiPrompt.trim()) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    try {
-      setAiLoading(true);
-      setErrorMsg(null);
-      const scopedPrompt = existingLibrary
-        ? `针对已有库 slug="${existingLibrary.slug}" (${existingLibrary.name}) 进行数据结构或视图表现调整：${aiPrompt}`
-        : defaultParentSlug
-          ? `围绕已有主库 slug="${defaultParentSlug}" 新建或调整附属子记录本：${aiPrompt}`
-          : aiPrompt;
-      const plan = await runArchitectAgent(repo, scopedPrompt, undefined, {
-        targetLibrarySlug: existingLibrary?.slug ?? defaultParentSlug ?? undefined,
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      repo.applyArchitectPlan(plan);
-      const targetSlug = plan.libraries[0]?.slug || draft.slug;
-      onSaved?.(targetSlug);
-      onClose();
-    } catch (err) {
-      if (isAbortError(err)) return;
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (abortRef.current === controller) {
-        setAiLoading(false);
-      }
-    }
+  const handleOpenAiArchitect = () => {
+    if (!existingLibrary) return;
+    const targetSlug = existingLibrary.slug;
+    onClose();
+    openOmniCapture(targetSlug, 'text', undefined, 'settings');
   };
 
   const handleManualSave = () => {
@@ -356,7 +320,10 @@ function SchemaEditorBody({
   };
 
   const parentCandidates = useMemo(
-    () => libraries.filter((l) => !l.parentLibrarySlug && l.slug !== draft.slug),
+    () =>
+      libraries
+        .filter((l) => !l.parentLibrarySlug && l.slug !== draft.slug)
+        .sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled)),
     [libraries, draft.slug]
   );
   const tone = ToneMap[draft.color] ?? ToneMap.teal;
@@ -409,16 +376,15 @@ function SchemaEditorBody({
           color={draft.color}
           parentLibrarySlug={draft.parentLibrarySlug}
           showOnHome={draft.showOnHome}
+          autoSyncTimeline={draft.autoSyncTimeline}
           parentCandidates={parentCandidates}
-          aiPrompt={aiPrompt}
-          aiLoading={aiLoading}
-          onChangeAiPrompt={setAiPrompt}
-          onAiAssist={handleAiAssist}
+          onOpenAiArchitect={existingLibrary ? handleOpenAiArchitect : undefined}
           onChangeName={(name) => patchDraft({ name })}
           onChangeIcon={(icon) => patchDraft({ icon })}
           onChangeColor={(color) => patchDraft({ color })}
           onSelectParent={handleSelectParent}
           onChangeShowOnHome={(showOnHome) => patchDraft({ showOnHome })}
+          onChangeAutoSyncTimeline={(autoSyncTimeline) => patchDraft({ autoSyncTimeline })}
           onCreateSubLibrary={onCreateSubLibrary}
           onDeleteLibrary={handleDeleteLibrary}
         />

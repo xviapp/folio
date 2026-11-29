@@ -5,7 +5,7 @@ import { Palette } from '@/constants/design-tokens';
 import { ALL_VIEW_TYPES, VIEW_TYPE_META } from '@/constants/schema-meta';
 import type { FieldDef } from '@/schema/field-defs';
 import type { LibraryViewType } from '@/schema/view-dsl';
-import type { ViewDraftItem } from './types';
+import type { ViewDraftItem } from './config';
 
 export interface ViewsTabProps {
   width: number;

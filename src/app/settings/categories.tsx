@@ -13,27 +13,28 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SchemaEditorModal } from '@/components/dynamic-renderer/SchemaEditorModal';
 import { Palette, ToneMap } from '@/constants/design-tokens';
 import { useOmniModalActions, useRepository } from '@/context/omni-context';
-import type { LibraryRecord } from '@/db/models';
+import type { BuiltInExtensionTemplate, LibraryRecord } from '@/db/models';
 import { useSafeNavigation } from '@/utils/navigation';
 
 interface LibraryFamilyGroup {
   library: LibraryRecord;
   children: LibraryRecord[];
+  parentName?: string;
 }
 
 interface CategoryItemRowProps {
   library: LibraryRecord;
   isChild?: boolean;
+  detachedParentName?: string;
   onToggleEnabled: (lib: LibraryRecord, next: boolean) => void;
-  onToggleAutoSync: (lib: LibraryRecord, next: boolean) => void;
   onConfigureSchema: (lib: LibraryRecord) => void;
 }
 
 function CategoryItemRow({
   library,
   isChild = false,
+  detachedParentName,
   onToggleEnabled,
-  onToggleAutoSync,
   onConfigureSchema,
 }: CategoryItemRowProps) {
   const tone = ToneMap[library.color] ?? ToneMap.teal;
@@ -42,98 +43,80 @@ function CategoryItemRow({
   return (
     <View style={[styles.itemContainer, isChild && styles.childItemContainer]}>
       <View style={styles.itemHeaderRow}>
-        <View
-          style={[
-            styles.iconBox,
-            isChild && styles.childIconBox,
-            { backgroundColor: tone.soft },
-            !enabled && styles.iconBoxMuted,
-          ]}
-        >
-          <Text style={[styles.iconEmoji, isChild && styles.childIconEmoji]}>{library.icon}</Text>
-        </View>
-
-        <View style={styles.itemInfoCol}>
-          <View style={styles.itemTitleRow}>
-            {isChild ? (
-              <Feather name="corner-down-right" size={13} color={Palette.inkMuted} />
-            ) : null}
-            <Text
-              style={[styles.itemName, !enabled && styles.itemNameMuted]}
-              numberOfLines={1}
-            >
-              {library.name}
-            </Text>
-            {library.parentLibrarySlug ? (
-              <View style={[styles.subBadge, { backgroundColor: tone.soft }]}>
-                <Text style={[styles.subBadgeText, { color: tone.ink }]}>附属分类</Text>
-              </View>
-            ) : null}
-          </View>
-
-          {library.description ? (
-            <Text style={styles.itemDesc} numberOfLines={2}>
-              {library.description}
-            </Text>
-          ) : null}
-
-          <Text style={styles.itemMeta}>
-            {library.entryCount} 条记录 · {library.fields.length} 个字段 ·{' '}
-            {library.viewList.length} 个视图
-          </Text>
-        </View>
-
-        <Switch
-          value={enabled}
-          onValueChange={(next) => onToggleEnabled(library, next)}
-          trackColor={{ false: Palette.borderStrong, true: tone.solid }}
-          accessibilityLabel={`${enabled ? '关闭' : '开启'} ${library.name}`}
-        />
-      </View>
-
-      {enabled ? (
-        <View style={styles.autoSyncRow}>
-          <View style={styles.autoSyncLabelWrap}>
-            <Feather
-              name="repeat"
-              size={13}
-              color={library.autoSyncTimeline ? tone.solid : Palette.inkMuted}
-            />
-            <Text style={styles.autoSyncLabel}>手动录入自动同步到日常</Text>
-          </View>
-          <Switch
-            value={library.autoSyncTimeline}
-            onValueChange={(next) => onToggleAutoSync(library, next)}
-            trackColor={{ false: Palette.borderStrong, true: tone.solid }}
-            accessibilityLabel={`${library.name} 手动录入自动同步到日常`}
-          />
-        </View>
-      ) : null}
-
-      <View style={styles.itemActionRow}>
         <Pressable
           onPress={() => onConfigureSchema(library)}
-          style={({ pressed }) => [
-            styles.configBtn,
-            enabled && { backgroundColor: tone.soft, borderColor: 'transparent' },
-            pressed && styles.pressedSoft,
-          ]}
+          style={({ pressed }) => [styles.itemBodyPressable, pressed && styles.pressedSoft]}
           accessibilityLabel={`配置 ${library.name} 字段与视图`}
         >
-          <Feather
-            name="sliders"
-            size={13}
-            color={enabled ? tone.ink : Palette.inkSecondary}
-          />
-          <Text
+          <View
             style={[
-              styles.configBtnText,
-              enabled ? { color: tone.ink } : { color: Palette.inkSecondary },
+              styles.iconBox,
+              isChild && styles.childIconBox,
+              { backgroundColor: tone.soft },
+              !enabled && styles.iconBoxMuted,
             ]}
           >
-            配置字段与视图
-          </Text>
+            <Text style={[styles.iconEmoji, isChild && styles.childIconEmoji]}>
+              {library.icon}
+            </Text>
+          </View>
+
+          <View style={styles.itemInfoCol}>
+            <View style={styles.itemTitleRow}>
+              {isChild && !detachedParentName ? (
+                <Feather name="corner-down-right" size={13} color={Palette.inkMuted} />
+              ) : null}
+              <Text
+                style={[styles.itemName, !enabled && styles.itemNameMuted]}
+                numberOfLines={1}
+              >
+                {library.name}
+              </Text>
+              {detachedParentName ? (
+                <View style={[styles.subBadge, { backgroundColor: Palette.bgSubtle }]}>
+                  <Text style={[styles.subBadgeText, { color: Palette.inkSecondary }]}>
+                    归属 {detachedParentName}
+                  </Text>
+                </View>
+              ) : library.parentLibrarySlug ? (
+                <View style={[styles.subBadge, { backgroundColor: tone.soft }]}>
+                  <Text style={[styles.subBadgeText, { color: tone.ink }]}>子分类</Text>
+                </View>
+              ) : null}
+            </View>
+
+            {library.description ? (
+              <Text style={styles.itemDesc} numberOfLines={2}>
+                {library.description}
+              </Text>
+            ) : null}
+
+            <View style={styles.itemMetaRow}>
+              <Text style={styles.itemMeta} numberOfLines={1}>
+                {library.entryCount} 条记录 · {library.fields.length} 字段 ·{' '}
+                {library.viewList.length} 视图
+                {!library.autoSyncTimeline ? ' · 不同步日常' : ''}
+              </Text>
+              <View style={styles.configCue}>
+                <Text style={[styles.configCueText, enabled && { color: tone.ink }]}>配置</Text>
+                <Feather
+                  name="chevron-right"
+                  size={13}
+                  color={enabled ? tone.ink : Palette.inkMuted}
+                />
+              </View>
+            </View>
+          </View>
         </Pressable>
+
+        <View style={styles.switchWrap}>
+          <Switch
+            value={enabled}
+            onValueChange={(next) => onToggleEnabled(library, next)}
+            trackColor={{ false: Palette.borderStrong, true: tone.solid }}
+            accessibilityLabel={`${enabled ? '停用' : '启用'} ${library.name}`}
+          />
+        </View>
       </View>
     </View>
   );
@@ -142,7 +125,7 @@ function CategoryItemRow({
 export default function SettingsCategoriesScreen() {
   const nav = useSafeNavigation();
   const insets = useSafeAreaInsets();
-  const { repo, libraries, hasApiKey } = useRepository();
+  const { repo, libraries, revision, hasApiKey } = useRepository();
   const { openOmniCapture } = useOmniModalActions();
 
   const [editorVisible, setEditorVisible] = useState(false);
@@ -155,16 +138,21 @@ export default function SettingsCategoriesScreen() {
     [libraries, editingSlug]
   );
 
-  const { enabledGroups, disabledGroups, enabledCount, disabledGroupItemCount } = useMemo(() => {
+  const availableExtensions = useMemo(
+    () => (!repo || revision < 0 ? [] : repo.listAvailableExtensionTemplates()),
+    [repo, revision]
+  );
+
+  const { enabledGroups, disabledGroups, enabledCount, disabledCount } = useMemo(() => {
     const topLevel = libraries.filter((l) => !l.parentLibrarySlug);
-    const topLevelSlugSet = new Set(topLevel.map((l) => l.slug));
+    const topLevelBySlug = new Map(topLevel.map((l) => [l.slug, l]));
 
     const childrenByParent = new Map<string, LibraryRecord[]>();
     const orphanChildren: LibraryRecord[] = [];
 
     for (const lib of libraries) {
       if (!lib.parentLibrarySlug) continue;
-      if (topLevelSlugSet.has(lib.parentLibrarySlug)) {
+      if (topLevelBySlug.has(lib.parentLibrarySlug)) {
         const list = childrenByParent.get(lib.parentLibrarySlug) ?? [];
         list.push(lib);
         childrenByParent.set(lib.parentLibrarySlug, list);
@@ -173,28 +161,44 @@ export default function SettingsCategoriesScreen() {
       }
     }
 
-    const toGroup = (lib: LibraryRecord): LibraryFamilyGroup => ({
-      library: lib,
-      children: childrenByParent.get(lib.slug) ?? [],
-    });
+    const nextEnabledGroups: LibraryFamilyGroup[] = [];
+    const nextDisabledGroups: LibraryFamilyGroup[] = [];
 
-    const enabledTop = topLevel.filter((l) => l.isEnabled).map(toGroup);
-    const enabledOrphans: LibraryFamilyGroup[] = orphanChildren
-      .filter((l) => l.isEnabled)
-      .map((lib) => ({ library: lib, children: [] }));
+    for (const parent of topLevel) {
+      const allChildren = childrenByParent.get(parent.slug) ?? [];
+      if (parent.isEnabled) {
+        const enabledChildren = allChildren.filter((c) => c.isEnabled);
+        const disabledChildren = allChildren.filter((c) => !c.isEnabled);
+        nextEnabledGroups.push({ library: parent, children: enabledChildren });
+        for (const dc of disabledChildren) {
+          nextDisabledGroups.push({ library: dc, children: [], parentName: parent.name });
+        }
+      } else {
+        const disabledChildren = allChildren.filter((c) => !c.isEnabled);
+        const enabledChildren = allChildren.filter((c) => c.isEnabled);
+        nextDisabledGroups.push({ library: parent, children: disabledChildren });
+        for (const ec of enabledChildren) {
+          nextEnabledGroups.push({ library: ec, children: [], parentName: parent.name });
+        }
+      }
+    }
 
-    const disabledTop = topLevel.filter((l) => !l.isEnabled).map(toGroup);
-    const disabledOrphans: LibraryFamilyGroup[] = orphanChildren
-      .filter((l) => !l.isEnabled)
-      .map((lib) => ({ library: lib, children: [] }));
+    for (const orphan of orphanChildren) {
+      if (orphan.isEnabled) {
+        nextEnabledGroups.push({ library: orphan, children: [] });
+      } else {
+        nextDisabledGroups.push({ library: orphan, children: [] });
+      }
+    }
 
-    const nextDisabledGroups = [...disabledTop, ...disabledOrphans];
+    const nextEnabledCount = libraries.filter((l) => l.isEnabled).length;
+    const nextDisabledCount = libraries.length - nextEnabledCount;
 
     return {
-      enabledGroups: [...enabledTop, ...enabledOrphans],
+      enabledGroups: nextEnabledGroups,
       disabledGroups: nextDisabledGroups,
-      enabledCount: libraries.filter((l) => l.isEnabled).length,
-      disabledGroupItemCount: nextDisabledGroups.reduce((sum, g) => sum + 1 + g.children.length, 0),
+      enabledCount: nextEnabledCount,
+      disabledCount: nextDisabledCount,
     };
   }, [libraries]);
 
@@ -232,12 +236,21 @@ export default function SettingsCategoriesScreen() {
     [repo, libraries]
   );
 
-  const handleToggleAutoSync = useCallback(
-    (lib: LibraryRecord, next: boolean) => {
+  const handleInstallExtension = useCallback(
+    (tpl: BuiltInExtensionTemplate) => {
       if (!repo) return;
       try {
-        setFeedback(null);
-        repo.setLibraryPreferences(lib.slug, { autoSyncTimeline: next });
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        const installedSlugs = repo.installExtensionTemplate(tpl.key);
+        if (installedSlugs.length > 0) {
+          setFeedback({
+            type: 'ok',
+            text:
+              installedSlugs.length > 1
+                ? `已启用「${tpl.name}」（共添加 ${installedSlugs.length} 个联动分类）`
+                : `已启用「${tpl.name}」，现已加入专题与日常自动归类`,
+          });
+        }
       } catch (err) {
         setFeedback({
           type: 'err',
@@ -303,9 +316,9 @@ export default function SettingsCategoriesScreen() {
       <View key={group.library.id} style={styles.familyCard}>
         <CategoryItemRow
           library={group.library}
-          isChild={Boolean(group.library.parentLibrarySlug)}
+          isChild={Boolean(group.library.parentLibrarySlug) && !group.parentName}
+          detachedParentName={group.parentName}
           onToggleEnabled={handleToggleEnabled}
-          onToggleAutoSync={handleToggleAutoSync}
           onConfigureSchema={openEditLibrary}
         />
 
@@ -317,15 +330,11 @@ export default function SettingsCategoriesScreen() {
             ]}
           >
             {group.children.map((child, idx) => (
-              <View
-                key={child.id}
-                style={[idx > 0 && styles.childDivider]}
-              >
+              <View key={child.id} style={[idx > 0 && styles.childDivider]}>
                 <CategoryItemRow
                   library={child}
                   isChild
                   onToggleEnabled={handleToggleEnabled}
-                  onToggleAutoSync={handleToggleAutoSync}
                   onConfigureSchema={openEditLibrary}
                 />
               </View>
@@ -351,10 +360,10 @@ export default function SettingsCategoriesScreen() {
 
           <View style={styles.titleCenter}>
             <Text style={styles.navTitle} numberOfLines={1}>
-              记录分类与结构
+              分类与扩展模板
             </Text>
             <Text style={styles.navSubtitle} numberOfLines={1}>
-              隐藏的数据表与字段设置
+              分类开关、扩展模板与字段视图
             </Text>
           </View>
 
@@ -436,13 +445,13 @@ export default function SettingsCategoriesScreen() {
         <View style={styles.infoBanner}>
           <Feather name="info" size={14} color={Palette.brand} style={styles.infoIcon} />
           <Text style={styles.infoBannerText}>
-            开启的分类会出现在「专题」页并参与「日常」自动归类；可随时调整字段、公式、关联与视图布局。
+            点击分类卡片即可调整字段、视图与自动同步设置；开启的分类会出现在「专题」页并参与「日常」自动归类。
           </Text>
         </View>
 
         {/* Group 1: 已启用的日常分类 */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>已启用的日常分类</Text>
+          <Text style={styles.sectionHeading}>已启用的分类</Text>
           <Text style={styles.sectionCount}>{enabledCount} 项已开启</Text>
         </View>
 
@@ -450,27 +459,76 @@ export default function SettingsCategoriesScreen() {
           <View style={styles.emptyCard}>
             <Feather name="layers" size={18} color={Palette.inkMuted} />
             <Text style={styles.emptyText}>
-              当前没有已启用的分类，可在下方开启内置模板或点击上方新建分类
+              当前没有已启用的分类，可在下方启用扩展模板或点击上方新建分类
             </Text>
           </View>
         ) : (
           <View style={styles.groupList}>{enabledGroups.map(renderFamilyCard)}</View>
         )}
 
-        {/* Group 2: 更多内置模板 / 未启用 */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>更多内置模板 / 未启用</Text>
-          <Text style={styles.sectionCount}>{disabledGroupItemCount} 项未启用</Text>
-        </View>
+        {/* Group 2: 扩展模板库（按需启用） */}
+        {availableExtensions.length > 0 ? (
+          <>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionHeading}>扩展模板库（按需启用）</Text>
+              <Text style={styles.sectionCount}>{availableExtensions.length} 个可启用</Text>
+            </View>
 
-        {disabledGroups.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Feather name="check-circle" size={16} color={Palette.success} />
-            <Text style={styles.emptyText}>全部内置模板与分类均已启用</Text>
-          </View>
-        ) : (
-          <View style={styles.groupList}>{disabledGroups.map(renderFamilyCard)}</View>
-        )}
+            <View style={styles.groupList}>
+              {availableExtensions.map((tpl) => {
+                const tplTone = ToneMap[tpl.color] ?? ToneMap.teal;
+                return (
+                  <View key={tpl.key} style={styles.extCard}>
+                    <View style={[styles.iconBox, { backgroundColor: tplTone.soft }]}>
+                      <Text style={styles.iconEmoji}>{tpl.icon}</Text>
+                    </View>
+
+                    <View style={styles.itemInfoCol}>
+                      <View style={styles.itemTitleRow}>
+                        <Text style={styles.itemName} numberOfLines={1}>
+                          {tpl.name}
+                        </Text>
+                        {tpl.libraries.length > 1 ? (
+                          <View style={[styles.subBadge, { backgroundColor: tplTone.soft }]}>
+                            <Text style={[styles.subBadgeText, { color: tplTone.ink }]}>
+                              含 {tpl.libraries.length} 个联动分类
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.itemDesc} numberOfLines={2}>
+                        {tpl.description}
+                      </Text>
+                    </View>
+
+                    <Pressable
+                      onPress={() => handleInstallExtension(tpl)}
+                      style={({ pressed }) => [
+                        styles.extInstallBtn,
+                        { backgroundColor: tplTone.solid },
+                        pressed && styles.pressedScale,
+                      ]}
+                      accessibilityLabel={`启用扩展模板 ${tpl.name}`}
+                    >
+                      <Text style={styles.extInstallBtnText}>+ 启用</Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
+
+        {/* Group 3: 已停用的分类（仅存在已停用分类时展示） */}
+        {disabledCount > 0 ? (
+          <>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionHeading}>已停用的分类</Text>
+              <Text style={styles.sectionCount}>{disabledCount} 项已停用</Text>
+            </View>
+            <View style={styles.groupList}>{disabledGroups.map(renderFamilyCard)}</View>
+          </>
+        ) : null}
       </ScrollView>
 
       <SchemaEditorModal
@@ -669,12 +727,10 @@ const styles = StyleSheet.create({
   },
   itemContainer: {
     padding: 14,
-    gap: 10,
   },
   childItemContainer: {
     paddingVertical: 12,
     paddingHorizontal: 12,
-    gap: 9,
   },
   childrenWrap: {
     marginLeft: 16,
@@ -691,8 +747,19 @@ const styles = StyleSheet.create({
   },
   itemHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  itemBodyPressable: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
+    minWidth: 0,
+  },
+  switchWrap: {
+    flexShrink: 0,
+    justifyContent: 'center',
   },
   iconBox: {
     width: 42,
@@ -750,72 +817,70 @@ const styles = StyleSheet.create({
     color: Palette.inkSecondary,
     lineHeight: 17,
   },
-  itemMeta: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-    marginTop: 1,
-  },
-  autoSyncRow: {
+  itemMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: Palette.bgSubtle,
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    gap: 8,
+    marginTop: 2,
   },
-  autoSyncLabelWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  itemMeta: {
     flex: 1,
-  },
-  autoSyncLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
-    color: Palette.inkSecondary,
+    color: Palette.inkMuted,
   },
-  itemActionRow: {
+  configCue: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    gap: 1,
+    flexShrink: 0,
   },
-  configBtn: {
+  configCueText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.inkMuted,
+  },
+  extCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: Palette.bgSubtle,
+    gap: 12,
+    backgroundColor: Palette.bgSurface,
+    borderRadius: 18,
+    padding: 14,
     borderWidth: 1,
     borderColor: Palette.borderHairline,
   },
-  configBtnText: {
+  extInstallBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+    flexShrink: 0,
+  },
+  extInstallBtnText: {
     fontSize: 12,
     fontWeight: '700',
+    color: Palette.inkInverse,
   },
   emptyCard: {
     backgroundColor: Palette.bgSurface,
     borderRadius: 16,
-    padding: 16,
+    padding: 20,
     borderWidth: 1,
     borderColor: Palette.borderHairline,
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
+    gap: 8,
   },
   emptyText: {
-    flex: 1,
-    fontSize: 12,
+    fontSize: 13,
     color: Palette.inkMuted,
-    lineHeight: 18,
+    textAlign: 'center',
+    lineHeight: 19,
   },
   pressedScale: {
-    opacity: 0.82,
-    transform: [{ scale: 0.97 }],
+    opacity: 0.78,
+    transform: [{ scale: 0.96 }],
   },
   pressedSoft: {
     opacity: 0.75,

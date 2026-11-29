@@ -316,28 +316,31 @@ export function FieldsTab({
 
             {field.type === 'relation' && (
               <View style={styles.typeChipsRow}>
-                <Text style={styles.subFieldHint}>指向目标库：</Text>
-                {libraries.map((targetLib) => {
-                  const active = field.relationConfig?.targetLibrarySlug === targetLib.slug;
-                  return (
-                    <Pressable
-                      key={targetLib.slug}
-                      onPress={() =>
-                        onUpdateField(index, {
-                          relationConfig: {
-                            targetLibrarySlug: targetLib.slug,
-                            allowMultiple: true,
-                          },
-                        })
-                      }
-                      style={[styles.typeChip, active && styles.typeChipActive]}
-                    >
-                      <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
-                        {targetLib.icon} {targetLib.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                <Text style={styles.subFieldHint}>指向关联分类：</Text>
+                {[...libraries]
+                  .sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled))
+                  .map((targetLib) => {
+                    const active = field.relationConfig?.targetLibrarySlug === targetLib.slug;
+                    return (
+                      <Pressable
+                        key={targetLib.slug}
+                        onPress={() =>
+                          onUpdateField(index, {
+                            relationConfig: {
+                              targetLibrarySlug: targetLib.slug,
+                              allowMultiple: true,
+                            },
+                          })
+                        }
+                        style={[styles.typeChip, active && styles.typeChipActive]}
+                      >
+                        <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
+                          {targetLib.icon} {targetLib.name}
+                          {!targetLib.isEnabled ? '（已停用）' : ''}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
               </View>
             )}
 
@@ -397,7 +400,7 @@ function RollupConfigEditor({
       if (targetLib) {
         rollupSources.push({
           value: rf.key,
-          label: `${rf.label} (${targetLib.icon}${targetLib.name})`,
+          label: `${rf.label} (${targetLib.icon}${targetLib.name}${!targetLib.isEnabled ? '·已停用' : ''})`,
           targetLib,
         });
       }
@@ -411,7 +414,7 @@ function RollupConfigEditor({
         if (ofield.type === 'relation' && ofield.relationConfig?.targetLibrarySlug === slug) {
           rollupSources.push({
             value: `reverse:${otherLib.slug}.${ofield.key}`,
-            label: `关联表：${otherLib.icon} ${otherLib.name}`,
+            label: `关联分类：${otherLib.icon} ${otherLib.name}${!otherLib.isEnabled ? '（已停用）' : ''}`,
             targetLib: otherLib,
           });
         }
@@ -527,7 +530,7 @@ function RollupConfigEditor({
                 fn: currentFn,
               })
             }
-            placeholder="先添加一个「跨表关联」字段或附属表"
+            placeholder="先添加一个「关联分类」字段或子分类"
             placeholderTextColor={Palette.inkMuted}
             autoCapitalize="none"
             style={[styles.smallInput, { flex: 1 }]}

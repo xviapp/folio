@@ -47,7 +47,7 @@ export function formatFieldDisplay(field: FieldDef | undefined, val: unknown): s
   }
 }
 
-export function resolveCardConfig(
+function resolveCardConfig(
   library: LibraryRecord,
   override?: Partial<CardViewConfig>
 ): CardViewConfig {
@@ -256,43 +256,7 @@ export function DynamicEntryCard({
 export function DynamicCardEmptyState() {
   return (
     <View style={styles.emptyBox}>
-      <Text style={styles.emptyDesc}>点右上角「记一条」或右下角「随手说」添加记录</Text>
-    </View>
-  );
-}
-
-export function DynamicCardListView({
-  library,
-  entries,
-  cardConfig,
-  onSelectEntry,
-  onSelectEntryRelations,
-}: {
-  library: LibraryRecord;
-  entries: HydratedEntry[];
-  cardConfig?: Partial<CardViewConfig>;
-  onSelectEntry: (entryId: string) => void;
-  onSelectEntryRelations?: (entryId: string) => void;
-}) {
-  const fieldMap = useMemo(() => new Map(library.fields.map((f) => [f.key, f])), [library.fields]);
-
-  if (entries.length === 0) {
-    return <DynamicCardEmptyState />;
-  }
-
-  return (
-    <View style={styles.listCol}>
-      {entries.map((entry) => (
-        <DynamicEntryCard
-          key={entry.id}
-          library={library}
-          entry={entry}
-          fieldMap={fieldMap}
-          cardConfig={cardConfig}
-          onSelectEntry={onSelectEntry}
-          onSelectEntryRelations={onSelectEntryRelations}
-        />
-      ))}
+      <Text style={styles.emptyDesc}>点右上角「记一条」或在「日常」页随手记录</Text>
     </View>
   );
 }
@@ -583,9 +547,6 @@ export function DynamicCalendarView({
 }
 
 const styles = StyleSheet.create({
-  listCol: {
-    gap: 10,
-  },
   card: {
     backgroundColor: Palette.bgSurface,
     borderRadius: 16,

@@ -67,6 +67,7 @@ function LibraryStatsTabPage({
 }) {
   const { repo } = useRepository();
   const widgetRevision = useWidgetRevision();
+  const [manageMode, setManageMode] = useState(false);
 
   const designedStatsWidgets = useMemo(
     () =>
@@ -75,6 +76,8 @@ function LibraryStatsTabPage({
         : repo.listWidgetsForLibrary(librarySlug),
     [repo, widgetRevision, librarySlug, shouldLoad]
   );
+
+  const effectiveManageMode = manageMode && designedStatsWidgets.length > 0;
 
   return (
     <ScrollView
@@ -104,6 +107,37 @@ function LibraryStatsTabPage({
         </View>
       ) : (
         <View style={styles.statsWrap}>
+          <View style={styles.statsActionBar}>
+            <Text style={styles.statsHintText} numberOfLines={1}>
+              {effectiveManageMode
+                ? '点击删除图标移除图表，点 ★ 同步到总览'
+                : `共 ${designedStatsWidgets.length} 项统计 · 点 ★ 可加入总览`}
+            </Text>
+            <Pressable
+              onPress={() => setManageMode((m) => !m)}
+              style={({ pressed }) => [
+                styles.statsManageBtn,
+                effectiveManageMode && styles.statsManageBtnActive,
+                pressed && styles.pressedScale,
+              ]}
+              accessibilityLabel={effectiveManageMode ? '完成编辑图表' : '编辑图表'}
+            >
+              <Feather
+                name={effectiveManageMode ? 'check' : 'edit-2'}
+                size={12}
+                color={effectiveManageMode ? Palette.inkInverse : Palette.inkSecondary}
+              />
+              <Text
+                style={[
+                  styles.statsManageBtnText,
+                  effectiveManageMode && styles.statsManageBtnTextActive,
+                ]}
+              >
+                {effectiveManageMode ? '完成' : '编辑'}
+              </Text>
+            </Pressable>
+          </View>
+
           {designedStatsWidgets.some((w) => w.chartType === 'kpi_number') ? (
             <View style={styles.kpiRow}>
               {designedStatsWidgets
@@ -114,6 +148,7 @@ function LibraryStatsTabPage({
                     widget={w}
                     compact
                     paused={paused}
+                    manageMode={effectiveManageMode}
                     pinnedOverview={w.pinnedOverview}
                     onToggleOverview={(id, next) => repo?.setWidgetPinnedOverview(id, next)}
                     onDelete={(id) => repo?.deleteDashboardWidget(id)}
@@ -128,6 +163,7 @@ function LibraryStatsTabPage({
                 key={w.id}
                 widget={w}
                 paused={paused}
+                manageMode={effectiveManageMode}
                 pinnedOverview={w.pinnedOverview}
                 onToggleOverview={(id, next) => repo?.setWidgetPinnedOverview(id, next)}
                 onDelete={(id) => repo?.deleteDashboardWidget(id)}
@@ -318,6 +354,33 @@ export default function LibraryWorkspaceScreen() {
   const showFilterSortBar =
     Boolean(primaryFilterField?.options?.length) || rawEntries.length > 1;
   const isCurrentStats = currentView?.viewType === 'stats';
+  const hasActiveFilter = Boolean(selectedFilter) || Boolean(searchText.trim());
+  const isFilteredEmpty =
+    entries.length === 0 &&
+    (rawEntries.length > 0 || (library.entryCount > 0 && hasActiveFilter));
+  const nonStatsBottomPad = Math.max(insets.bottom, 24) + 12;
+
+  const handleClearFilters = () => {
+    setSelectedFilter(null);
+    setSearchText('');
+  };
+
+  const renderEmptyFilterCard = () => (
+    <View style={styles.emptyFilterCard}>
+      <Feather name="filter" size={18} color={Palette.inkMuted} />
+      <Text style={styles.emptyFilterTitle}>没有符合条件的记录</Text>
+      <Pressable
+        onPress={handleClearFilters}
+        style={({ pressed }) => [
+          styles.clearFilterBtn,
+          { backgroundColor: tone.soft },
+          pressed && styles.pressedScale,
+        ]}
+      >
+        <Text style={[styles.clearFilterBtnText, { color: tone.ink }]}>清空筛选</Text>
+      </Pressable>
+    </View>
+  );
 
   const renderFilterSortBar = () => {
     if (!showFilterSortBar) return null;
@@ -429,11 +492,11 @@ export default function LibraryWorkspaceScreen() {
           maxToRenderPerBatch={10}
           windowSize={7}
           style={pageStyle}
-          contentContainerStyle={[styles.pageContent, { paddingBottom: 88 + insets.bottom }]}
+          contentContainerStyle={[styles.pageContent, { paddingBottom: nonStatsBottomPad }]}
           ItemSeparatorComponent={CardSeparator}
           ListHeaderComponent={renderFilterSortBar}
           ListHeaderComponentStyle={showFilterSortBar ? { marginBottom: 8 } : undefined}
-          ListEmptyComponent={DynamicCardEmptyState}
+          ListEmptyComponent={isFilteredEmpty ? renderEmptyFilterCard : DynamicCardEmptyState}
           renderItem={({ item }) => (
             <DynamicEntryCard
               library={library}
@@ -458,15 +521,19 @@ export default function LibraryWorkspaceScreen() {
           nestedScrollEnabled
           keyboardShouldPersistTaps="handled"
           style={pageStyle}
-          contentContainerStyle={[styles.pageContent, { paddingBottom: 88 + insets.bottom }]}
+          contentContainerStyle={[styles.pageContent, { paddingBottom: nonStatsBottomPad }]}
         >
           {renderFilterSortBar()}
-          <DynamicGalleryView
-            library={library}
-            entries={entries}
-            galleryConfig={galleryCfg}
-            onSelectEntry={(id) => nav.push(`/entry/${id}`)}
-          />
+          {isFilteredEmpty ? (
+            renderEmptyFilterCard()
+          ) : (
+            <DynamicGalleryView
+              library={library}
+              entries={entries}
+              galleryConfig={galleryCfg}
+              onSelectEntry={(id) => nav.push(`/entry/${id}`)}
+            />
+          )}
         </ScrollView>
       );
     }
@@ -479,7 +546,7 @@ export default function LibraryWorkspaceScreen() {
           nestedScrollEnabled
           keyboardShouldPersistTaps="handled"
           style={pageStyle}
-          contentContainerStyle={[styles.pageContent, { paddingBottom: 88 + insets.bottom }]}
+          contentContainerStyle={[styles.pageContent, { paddingBottom: nonStatsBottomPad }]}
         >
           <DynamicCalendarView
             library={library}
@@ -661,21 +728,17 @@ export default function LibraryWorkspaceScreen() {
         ) : null}
       </ContentTransitionView>
 
-      <FloatingAssistantButton
-        accessibilityLabel={
-          isCurrentStats ? '针对本专题问数据或定制图表' : '本专题随手说与智能助手'
-        }
-        icon={isCurrentStats ? 'bar-chart-2' : 'message-circle'}
-        iconSize={isCurrentStats ? 23 : 24}
-        backgroundColor={tone.solid}
-        bottomOffset={Math.max(insets.bottom, 16) + 8}
-        onPress={() =>
-          openOmniCapture(library.slug, 'text', undefined, isCurrentStats ? 'stats' : 'library')
-        }
-        onLongPress={() =>
-          openOmniCapture(library.slug, 'voice', undefined, isCurrentStats ? 'stats' : 'library')
-        }
-      />
+      {isCurrentStats ? (
+        <FloatingAssistantButton
+          accessibilityLabel="针对本专题问数据或定制图表"
+          icon="bar-chart-2"
+          iconSize={23}
+          backgroundColor={tone.solid}
+          bottomOffset={Math.max(insets.bottom, 16) + 8}
+          onPress={() => openOmniCapture(library.slug, 'text', undefined, 'stats')}
+          onLongPress={() => openOmniCapture(library.slug, 'voice', undefined, 'stats')}
+        />
+      ) : null}
 
       <DynamicEntryFormModal
         visible={entryModalOpen}
@@ -873,6 +936,65 @@ const styles = StyleSheet.create({
   },
   statsWrap: {
     gap: 12,
+  },
+  statsActionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 2,
+  },
+  statsHintText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.inkMuted,
+  },
+  statsManageBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: Palette.bgSurface,
+    borderWidth: 1,
+    borderColor: Palette.borderHairline,
+  },
+  statsManageBtnActive: {
+    backgroundColor: Palette.inkPrimary,
+    borderColor: Palette.inkPrimary,
+  },
+  statsManageBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.inkSecondary,
+  },
+  statsManageBtnTextActive: {
+    color: Palette.inkInverse,
+  },
+  emptyFilterCard: {
+    backgroundColor: Palette.bgSurface,
+    borderRadius: 16,
+    padding: 26,
+    borderWidth: 1,
+    borderColor: Palette.borderHairline,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyFilterTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Palette.inkMuted,
+  },
+  clearFilterBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  clearFilterBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   emptyStatsCard: {
     backgroundColor: Palette.bgSurface,

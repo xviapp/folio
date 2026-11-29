@@ -46,15 +46,29 @@ export default function StatsScreen() {
     }, [])
   );
 
+  const enabledSignature = useMemo(
+    () =>
+      libraries
+        .filter((l) => l.isEnabled)
+        .map((l) => l.slug)
+        .sort()
+        .join(','),
+    [libraries]
+  );
+
   const [syncedWidgetRevision, setSyncedWidgetRevision] = useState(widgetRevision);
+  const [syncedEnabledSignature, setSyncedEnabledSignature] = useState(enabledSignature);
   if (isFocused && syncedWidgetRevision !== widgetRevision) {
     setSyncedWidgetRevision(widgetRevision);
   }
+  if (isFocused && syncedEnabledSignature !== enabledSignature) {
+    setSyncedEnabledSignature(enabledSignature);
+  }
 
-  const allWidgets = useMemo(
-    () => (!repo || syncedWidgetRevision < 0 ? [] : repo.listAllDashboardWidgets()),
-    [repo, syncedWidgetRevision]
-  );
+  const allWidgets = useMemo(() => {
+    if (!repo || syncedWidgetRevision < 0 || syncedEnabledSignature === null) return [];
+    return repo.listAllDashboardWidgets({ enabledOnly: true });
+  }, [repo, syncedWidgetRevision, syncedEnabledSignature]);
   const overviewWidgets = useMemo(
     () => allWidgets.filter((w) => w.pinnedOverview),
     [allWidgets]
