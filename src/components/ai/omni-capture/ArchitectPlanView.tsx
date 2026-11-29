@@ -133,11 +133,22 @@ export function ArchitectPlanView({
               ))}
             </View>
 
+            {bp.aiPrompt?.trim() || bp.autoOrganize === false ? (
+              <View style={styles.aiPromptPreviewBox}>
+                <Feather name="cpu" size={12} color={colors.brand} style={{ marginTop: 2 }} />
+                <Text style={styles.aiPromptPreviewText}>
+                  {bp.autoOrganize === false ? '【仅作参考关联，不自动建稿】' : ''}
+                  {bp.aiPrompt?.trim() || ''}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.fieldsWrap}>
               {bp.fields.map((f) => (
                 <View key={f.key} style={styles.fieldChip}>
                   <Text style={styles.fieldChipText}>
                     {f.label} · {f.multiline ? '多行文本' : FIELD_TYPE_META[f.type]?.label ?? f.type}
+                    {f.aiHint?.trim() ? ' · 含AI提示' : ''}
                   </Text>
                 </View>
               ))}
@@ -265,6 +276,23 @@ const createStyles = ({ colors }: ThemeTokens) =>
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 6,
+    },
+    aiPromptPreviewBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 9,
+      paddingHorizontal: 9,
+      paddingVertical: 7,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    aiPromptPreviewText: {
+      flex: 1,
+      fontSize: 11,
+      lineHeight: 16,
+      color: colors.inkSecondary,
     },
     fieldChip: {
       backgroundColor: colors.bgSurface,

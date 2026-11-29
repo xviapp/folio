@@ -1,6 +1,6 @@
 import type { SyncSqlDriver } from './types';
 
-export const LATEST_SCHEMA_VERSION = 2;
+export const LATEST_SCHEMA_VERSION = 3;
 export const MAX_AI_SNAPSHOTS = 20;
 
 export const TIMELINE_VIEW_SQL = `
@@ -25,12 +25,14 @@ CREATE TABLE IF NOT EXISTS libraries (
   slug TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  ai_prompt TEXT NOT NULL DEFAULT '',
   icon TEXT NOT NULL DEFAULT '📦',
   color TEXT NOT NULL DEFAULT 'teal',
   parent_slug TEXT DEFAULT NULL,
   show_on_home INTEGER NOT NULL DEFAULT 1,
   is_enabled INTEGER NOT NULL DEFAULT 1,
   auto_sync_timeline INTEGER NOT NULL DEFAULT 1,
+  auto_organize INTEGER NOT NULL DEFAULT 1,
   fields_json TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
@@ -171,16 +173,31 @@ export function ensureTimelineSqlView(driver: SyncSqlDriver): void {
 }
 
 /**
- * 初始化核心 SQLite v2 表结构、时间线视图并更新 schema 版本号
+ * 初始化核心 SQLite 表结构、平滑补齐新增列、更新逻辑视图并返回迁移前的 schema 版本号
  */
-export function initCoreSchema(driver: SyncSqlDriver): void {
+export function initCoreSchema(driver: SyncSqlDriver): number {
+  let previousVersion = 0;
   driver.withTransactionSync(() => {
+    const row = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');
+    previousVersion = Number(row?.user_version ?? 0);
+
     driver.execSync(CORE_SCHEMA_SQL);
+
+    // 针对已初始化的 v2 本地数据库平滑补齐 ai_prompt 与 auto_organize 列
+    const libCols = driver.getAllSync<{ name: string }>('PRAGMA table_info(libraries)');
+    const colNames = new Set(libCols.map((c) => c.name));
+    if (!colNames.has('ai_prompt')) {
+      driver.execSync("ALTER TABLE libraries ADD COLUMN ai_prompt TEXT NOT NULL DEFAULT '';");
+    }
+    if (!colNames.has('auto_organize')) {
+      driver.execSync('ALTER TABLE libraries ADD COLUMN auto_organize INTEGER NOT NULL DEFAULT 1;');
+    }
+
     ensureTimelineSqlView(driver);
 
-    const row = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');
-    if (Number(row?.user_version ?? 0) < LATEST_SCHEMA_VERSION) {
+    if (previousVersion < LATEST_SCHEMA_VERSION) {
       driver.execSync(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION};`);
     }
   });
+  return previousVersion;
 }

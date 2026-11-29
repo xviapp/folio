@@ -20,19 +20,25 @@ export interface BasicSettingsTabProps {
   width: number;
   existingLibrary?: LibraryRecord | null;
   name: string;
+  description: string;
+  aiPrompt: string;
   icon: string;
   color: AccentTone;
   parentLibrarySlug: string;
   showOnHome: boolean;
   autoSyncTimeline: boolean;
+  autoOrganize: boolean;
   parentCandidates: LibraryRecord[];
   onOpenAiArchitect?: () => void;
   onChangeName: (name: string) => void;
+  onChangeDescription: (description: string) => void;
+  onChangeAiPrompt: (aiPrompt: string) => void;
   onChangeIcon: (icon: string) => void;
   onChangeColor: (color: AccentTone) => void;
   onSelectParent: (slug: string) => void;
   onChangeShowOnHome: (show: boolean) => void;
   onChangeAutoSyncTimeline: (sync: boolean) => void;
+  onChangeAutoOrganize: (autoOrganize: boolean) => void;
   onCreateSubLibrary?: (parentSlug: string) => void;
   onDeleteLibrary: () => void;
 }
@@ -41,19 +47,25 @@ export function BasicSettingsTab({
   width,
   existingLibrary,
   name,
+  description,
+  aiPrompt,
   icon,
   color,
   parentLibrarySlug,
   showOnHome,
   autoSyncTimeline,
+  autoOrganize,
   parentCandidates,
   onOpenAiArchitect,
   onChangeName,
+  onChangeDescription,
+  onChangeAiPrompt,
   onChangeIcon,
   onChangeColor,
   onSelectParent,
   onChangeShowOnHome,
   onChangeAutoSyncTimeline,
+  onChangeAutoOrganize,
   onCreateSubLibrary,
   onDeleteLibrary,
 }: BasicSettingsTabProps) {
@@ -168,9 +180,51 @@ export function BasicSettingsTab({
         })}
       </View>
 
-      {/* 日常同步设置 */}
+      <TextInput
+        value={description}
+        onChangeText={onChangeDescription}
+        placeholder="分类简介（可选，展示在界面卡片上）"
+        placeholderTextColor={colors.inkMuted}
+        maxLength={120}
+        style={styles.input}
+      />
+
+      {/* AI 识别与日常联动 */}
       <View style={styles.optionBox}>
+        <Text style={styles.sectionTitle}>AI 识别与日常联动</Text>
+
         <View style={styles.switchRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.switchTitle}>参与日常 AI 自动归类</Text>
+            <Text style={styles.switchDesc}>
+              开启后，随手记日常时 AI 会按规则自动提取并归入本分类；关闭后仅作静态参考供关联引用
+            </Text>
+          </View>
+          <Switch
+            value={autoOrganize}
+            onValueChange={onChangeAutoOrganize}
+            trackColor={{ false: colors.borderStrong, true: tone.solid }}
+          />
+        </View>
+
+        <View style={styles.aiPromptBlock}>
+          <View style={styles.aiPromptHeader}>
+            <Feather name="cpu" size={13} color={colors.brand} />
+            <Text style={styles.aiPromptLabel}>AI 专属识别与操作规则（Prompt）</Text>
+          </View>
+          <TextInput
+            value={aiPrompt}
+            onChangeText={onChangeAiPrompt}
+            multiline
+            textAlignVertical="top"
+            maxLength={500}
+            placeholder="告诉 AI 什么内容该归入或排除、拍照重点提取什么、跨表联动或统计口径（例：仅记录周末长跑打卡，日常散步不归入）..."
+            placeholderTextColor={colors.inkMuted}
+            style={styles.aiPromptInput}
+          />
+        </View>
+
+        <View style={[styles.switchRow, styles.switchRowDivider]}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={styles.switchTitle}>手动录入自动同步到日常</Text>
             <Text style={styles.switchDesc}>
@@ -491,6 +545,32 @@ const createStyles = ({ colors }: ThemeTokens) =>
       fontSize: 12,
       fontWeight: '700',
       color: colors.brand,
+    },
+    aiPromptBlock: {
+      gap: 6,
+      paddingTop: 2,
+    },
+    aiPromptHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    aiPromptLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    aiPromptInput: {
+      minHeight: 76,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 11,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.inkPrimary,
     },
     dangerBox: {
       marginTop: 8,

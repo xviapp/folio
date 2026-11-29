@@ -402,19 +402,25 @@ function SchemaEditorBody({
           width={effectiveWidth}
           existingLibrary={existingLibrary}
           name={draft.name}
+          description={draft.description}
+          aiPrompt={draft.aiPrompt}
           icon={draft.icon}
           color={draft.color}
           parentLibrarySlug={draft.parentLibrarySlug}
           showOnHome={draft.showOnHome}
           autoSyncTimeline={draft.autoSyncTimeline}
+          autoOrganize={draft.autoOrganize}
           parentCandidates={parentCandidates}
           onOpenAiArchitect={existingLibrary ? handleOpenAiArchitect : undefined}
           onChangeName={(name) => patchDraft({ name })}
+          onChangeDescription={(description) => patchDraft({ description })}
+          onChangeAiPrompt={(aiPrompt) => patchDraft({ aiPrompt })}
           onChangeIcon={(icon) => patchDraft({ icon })}
           onChangeColor={(color) => patchDraft({ color })}
           onSelectParent={handleSelectParent}
           onChangeShowOnHome={(showOnHome) => patchDraft({ showOnHome })}
           onChangeAutoSyncTimeline={(autoSyncTimeline) => patchDraft({ autoSyncTimeline })}
+          onChangeAutoOrganize={(autoOrganize) => patchDraft({ autoOrganize })}
           onCreateSubLibrary={onCreateSubLibrary}
           onDeleteLibrary={handleDeleteLibrary}
         />

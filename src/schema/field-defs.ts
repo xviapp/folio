@@ -68,6 +68,13 @@ export const FieldDefSchema = z.object({
     .describe(
       '安全算术与日期表达式，支持字段名引用、+ - * /、DAYS_SINCE(dateField)、DAYS_UNTIL(dateField)、IF(cond, a, b)、ROUND(val, 2)'
     ),
+  aiHint: z
+    .string()
+    .max(160)
+    .optional()
+    .describe(
+      '可选：给 AI 填写、关联或估算该字段的专属微提示（如“首次购入留空，仅配件维修填已有物品 ID”、“未明说时按常见份量估算”）'
+    ),
 });
 
 export type FieldDef = z.infer<typeof FieldDefSchema>;

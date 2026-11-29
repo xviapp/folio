@@ -184,17 +184,21 @@ describe('1. TimelineOrganizeResultSchema & prompt catalog', () => {
     assert.match(catalogPrompt, /v_timeline\(_id, occurred_date, occurred_at, narrative, raw_input, status, source, created_at, updated_at\)/);
     assert.match(catalogPrompt, /timeline_entry_links\(post_id, entry_id, link_role, sort_order\)/);
     assert.ok(!catalogPrompt.includes('v_media_vault'));
+    assert.match(catalogPrompt, /AI 规则: .*个人情绪抒发/);
+    assert.match(catalogPrompt, /\[AI提示:首次购买新物品主体时必须留空/);
 
     // Even when libraries array is empty, v_timeline & timeline_entry_links remain documented
     const emptyCatalogPrompt = buildDatabaseCatalogPrompt([]);
     assert.match(emptyCatalogPrompt, /v_timeline/);
     assert.match(emptyCatalogPrompt, /timeline_entry_links/);
 
+    // Global organizer system prompt is 100% data-driven with zero hardcoded library slugs
     const organizerSystem = buildTimelineOrganizeSystemPrompt('{"type":"object"}');
     assert.match(organizerSystem, /Rule 1\.B/);
-    assert.match(organizerSystem, /related_asset/);
+    assert.match(organizerSystem, /AI 规则/);
+    assert.match(organizerSystem, /\[AI提示/);
     assert.match(organizerSystem, /@prev:0/);
-    assert.match(organizerSystem, /diary/);
+    assert.doesNotMatch(organizerSystem, /daily_bills|my_assets|related_asset|diary/);
 
     const analystSystem = buildAnalystSystemPrompt('{"type":"object"}');
     assert.match(analystSystem, /v_timeline/);
@@ -1327,5 +1331,137 @@ describe('日常记录正文编辑与并发整理保护 (Edit Narrative & In-Fli
       assert.equal(second.movedToDate, null);
       assert.equal(second.occurredDate, '2026-11-28');
     }
+  });
+
+  it('支持表级 aiPrompt、字段级 aiHint、autoOrganize 禁建草稿拦截、Architect 撤销还原与 v2->v3 平滑升级补齐', async () => {
+    const { repo, driver } = createSeededRepo();
+
+    // 1. 新建静态参考库（autoOrganize: false）+ 关联业务库（带 aiPrompt 与 aiHint）
+    repo.upsertLibrary({
+      slug: 'coffee_roasters',
+      name: '咖啡烘焙商字典',
+      description: '常买咖啡豆烘焙品牌名录',
+      aiPrompt: '纯参考名录，仅供咖啡品鉴记录引用',
+      icon: '🏷️',
+      color: 'amber',
+      autoOrganize: false,
+      fields: [{ key: 'roaster_name', label: '品牌名', type: 'text', required: true }],
+      views: {
+        card: { titleFieldKey: 'roaster_name', footerMetricKeys: [], sortDir: 'desc', highlightRules: [] },
+      },
+    });
+    const roasterId = repo.createEntry(
+      'coffee_roasters',
+      { roaster_name: 'Manner 精品烘焙' },
+      { skipTimelineSync: true }
+    );
+
+    const planSnapId = repo.applyArchitectPlan({
+      summary: '新建咖啡豆品鉴',
+      libraries: [
+        {
+          slug: 'coffee_notes',
+          name: '咖啡品鉴',
+          description: '手冲与豆单风味记录',
+          aiPrompt: '仅在记录精品手冲或咖啡豆风味时归入；普通连锁外卖拿铁不归入本表。',
+          icon: '☕',
+          color: 'amber',
+          autoOrganize: true,
+          fields: [
+            { key: 'bean_name', label: '豆子名称', type: 'text', required: true },
+            {
+              key: 'roaster',
+              label: '烘焙商',
+              type: 'relation',
+              required: false,
+              aiHint: '匹配已有烘焙商 ID，不确定时留空',
+              relationConfig: { targetLibrarySlug: 'coffee_roasters', allowMultiple: false },
+            },
+            {
+              key: 'score',
+              label: '风味评分',
+              type: 'rating',
+              required: false,
+              aiHint: '未明确打分时留空，不要编造星级',
+            },
+          ],
+          views: {
+            card: { titleFieldKey: 'bean_name', footerMetricKeys: ['score'], sortDir: 'desc', highlightRules: [] },
+          },
+        },
+      ],
+      dashboardWidgets: [],
+    });
+
+    const catalog = buildDatabaseCatalogPrompt(repo.getLibraryCatalogItems(true, { enabledOnly: true }));
+    assert.match(catalog, /coffee_roasters.*\[仅允许关联引用已有条目，禁止新建草稿\]/);
+    assert.match(catalog, /AI 规则: 仅在记录精品手冲或咖啡豆风味时归入/);
+    assert.match(catalog, /\[AI提示:未明确打分时留空，不要编造星级\]/);
+
+    // 2. 若 AI 误向 autoOrganize=false 的表输出新草稿，清洗层拦截该草稿，但允许引用其中已有条目
+    const postId = repo.createTimelinePost({
+      rawInput: '手冲了一杯耶加雪菲，柑橘茉莉香很干净',
+      occurredDate: '2026-11-29',
+      status: 'pending',
+    });
+    const orgRes = await organizeTimelinePost(repo, postId, {
+      hasApiKeyOverride: true,
+      aiRunner: async () => ({
+        narrative: '手冲了一杯耶加雪菲，柑橘与茉莉香气干净明亮。',
+        assistantNote: '已归类到 ☕ 咖啡品鉴',
+        referencedEntryIds: [roasterId],
+        drafts: [
+          {
+            librarySlug: 'coffee_roasters',
+            reason: '误尝试向静态库新建记录',
+            data: { roaster_name: '不该被创建的烘焙商' },
+          },
+          {
+            librarySlug: 'coffee_notes',
+            reason: '精品手冲记录',
+            data: { bean_name: '耶加雪菲 水洗', roaster: [roasterId] },
+          },
+        ],
+      }),
+    });
+    assert.equal(orgRes.ok, true);
+    assert.equal(repo.listHydratedEntries('coffee_roasters').length, 1, 'autoOrganize=false 库不可被自动新建条目');
+    const createdCoffeeNotes = repo.listHydratedEntries('coffee_notes');
+    assert.equal(createdCoffeeNotes.length, 1);
+    assert.equal(createdCoffeeNotes[0].forwardLinks.roaster?.[0]?.id, roasterId);
+
+    // 3. Architect 修改并撤销时完整还原 aiPrompt 与 autoOrganize
+    const updateSnapId = repo.applyArchitectPlan({
+      summary: '修改烘焙商字典规则',
+      libraries: [
+        {
+          slug: 'coffee_roasters',
+          name: '咖啡烘焙商字典',
+          description: '常买咖啡豆烘焙品牌名录',
+          aiPrompt: '允许自动新增烘焙商',
+          icon: '🏷️',
+          color: 'amber',
+          autoOrganize: true,
+          fields: [{ key: 'roaster_name', label: '品牌名', type: 'text', required: true }],
+          views: {
+            card: { titleFieldKey: 'roaster_name', footerMetricKeys: [], sortDir: 'desc', highlightRules: [] },
+          },
+        },
+      ],
+      dashboardWidgets: [],
+    });
+    assert.equal(repo.getLibraryBySlug('coffee_roasters')?.autoOrganize, true);
+    assert.equal(repo.getLibraryBySlug('coffee_roasters')?.aiPrompt, '允许自动新增烘焙商');
+
+    repo.undoSnapshot(updateSnapId);
+    assert.equal(repo.getLibraryBySlug('coffee_roasters')?.autoOrganize, false);
+    assert.equal(repo.getLibraryBySlug('coffee_roasters')?.aiPrompt, '纯参考名录，仅供咖啡品鉴记录引用');
+    void planSnapId;
+
+    // 4. 模拟旧版 v2 数据库（user_version = 2 且内置库 ai_prompt 为空）重新实例化 OmniRepository 自动补齐默认模板规则
+    driver.runSync("UPDATE libraries SET ai_prompt = '' WHERE slug = 'diary'");
+    driver.execSync('PRAGMA user_version = 2;');
+    const upgradedRepo = new OmniRepository(driver);
+    assert.match(upgradedRepo.getLibraryBySlug('diary')?.aiPrompt ?? '', /个人情绪抒发/);
   });
 });

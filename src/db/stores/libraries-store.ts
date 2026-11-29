@@ -93,12 +93,14 @@ export class LibrariesStore {
       slug: string;
       name: string;
       description: string;
+      ai_prompt: string;
       icon: string;
       color: AccentTone;
       parent_slug: string | null;
       show_on_home: number;
       is_enabled: number;
       auto_sync_timeline: number;
+      auto_organize: number;
       fields_json: string;
       updated_at: number;
       entry_count: number;
@@ -181,12 +183,14 @@ export class LibrariesStore {
         slug: r.slug,
         name: r.name,
         description: r.description,
+        aiPrompt: String(r.ai_prompt ?? ''),
         icon: r.icon,
         color: r.color,
         parentLibrarySlug: r.parent_slug || null,
         showOnHome: r.show_on_home !== 0,
         isEnabled: r.is_enabled !== 0,
         autoSyncTimeline: r.auto_sync_timeline !== 0,
+        autoOrganize: (r.auto_organize ?? 1) !== 0,
         fields,
         viewList,
         views,
@@ -546,12 +550,15 @@ export class LibrariesStore {
     const existing = this.driver.getFirstSync<{
       id: string;
       sort_order: number;
+      ai_prompt: string;
       parent_slug: string | null;
       show_on_home: number;
       is_enabled: number;
       auto_sync_timeline: number;
+      auto_organize: number;
+      fields_json: string;
     }>(
-      'SELECT id, sort_order, parent_slug, show_on_home, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?',
+      'SELECT id, sort_order, ai_prompt, parent_slug, show_on_home, is_enabled, auto_sync_timeline, auto_organize, fields_json FROM libraries WHERE slug = ?',
       [bp.slug]
     );
 
@@ -571,15 +578,39 @@ export class LibrariesStore {
     const parentSlug =
       bp.parentLibrarySlug && bp.parentLibrarySlug !== bp.slug ? bp.parentLibrarySlug : null;
 
-    let normalizedFields = bp.fields;
+    const existingFieldByKey = new Map<string, FieldDef>();
+    if (existing?.fields_json) {
+      try {
+        const parsedPrevFields = JSON.parse(existing.fields_json) as FieldDef[];
+        for (const pf of parsedPrevFields) {
+          existingFieldByKey.set(pf.key, pf);
+        }
+      } catch {
+        // ignore invalid legacy json
+      }
+    }
+
+    let normalizedFields: FieldDef[] = bp.fields.map((f) => {
+      const prevField = existingFieldByKey.get(f.key);
+      const resolvedAiHint =
+        f.aiHint !== undefined ? f.aiHint.trim() || undefined : prevField?.aiHint;
+      return resolvedAiHint !== undefined
+        ? { ...f, aiHint: resolvedAiHint }
+        : (() => {
+            const copy = { ...f };
+            delete copy.aiHint;
+            return copy;
+          })();
+    });
+
     if (
       parentSlug &&
-      !bp.fields.some(
+      !normalizedFields.some(
         (f) => f.type === 'relation' && f.relationConfig?.targetLibrarySlug === parentSlug
       )
     ) {
       const baseKey = `parent_${parentSlug}`.replace(/[^a-z0-9_]/g, '_');
-      const usedKeys = new Set(bp.fields.map((f) => f.key));
+      const usedKeys = new Set(normalizedFields.map((f) => f.key));
       const relKey = usedKeys.has(baseKey) ? `${baseKey}_ref` : baseKey;
       normalizedFields = [
         {
@@ -592,7 +623,7 @@ export class LibrariesStore {
             allowMultiple: false,
           },
         },
-        ...bp.fields,
+        ...normalizedFields,
       ];
     }
 
@@ -627,20 +658,38 @@ export class LibrariesStore {
           ? Number(existing.auto_sync_timeline)
           : 1;
 
+    const autoOrganize =
+      bp.autoOrganize !== undefined
+        ? bp.autoOrganize
+          ? 1
+          : 0
+        : existing
+          ? Number(existing.auto_organize ?? 1)
+          : 1;
+
+    const aiPrompt =
+      bp.aiPrompt !== undefined
+        ? bp.aiPrompt.trim()
+        : existing
+          ? String(existing.ai_prompt ?? '')
+          : '';
+
     if (existing) {
       this.driver.runSync(
         `UPDATE libraries
-         SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, updated_at = ?
+         SET name = ?, description = ?, ai_prompt = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, auto_organize = ?, fields_json = ?, updated_at = ?
          WHERE id = ?`,
         [
           bp.name,
           bp.description ?? '',
+          aiPrompt,
           bp.icon || '📦',
           bp.color || 'teal',
           parentSlug,
           showOnHome,
           isEnabled,
           autoSyncTimeline,
+          autoOrganize,
           JSON.stringify(normalizedFields),
           now,
           id,
@@ -648,19 +697,21 @@ export class LibrariesStore {
       );
     } else {
       this.driver.runSync(
-        `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO libraries (id, slug, name, description, ai_prompt, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, auto_organize, fields_json, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           bp.slug,
           bp.name,
           bp.description ?? '',
+          aiPrompt,
           bp.icon || '📦',
           bp.color || 'teal',
           parentSlug,
           showOnHome,
           isEnabled,
           autoSyncTimeline,
+          autoOrganize,
           JSON.stringify(normalizedFields),
           order,
           now,
@@ -689,7 +740,11 @@ export class LibrariesStore {
       id: string;
       is_enabled: number;
       auto_sync_timeline: number;
-    }>('SELECT id, is_enabled, auto_sync_timeline FROM libraries WHERE slug = ?', [slug]);
+      auto_organize: number;
+    }>(
+      'SELECT id, is_enabled, auto_sync_timeline, auto_organize FROM libraries WHERE slug = ?',
+      [slug]
+    );
     if (!existing) {
       throw new Error(`分类不存在: ${slug}`);
     }
@@ -701,10 +756,16 @@ export class LibrariesStore {
           ? 1
           : 0
         : Number(existing.auto_sync_timeline);
+    const nextAutoOrganize =
+      prefs.autoOrganize !== undefined
+        ? prefs.autoOrganize
+          ? 1
+          : 0
+        : Number(existing.auto_organize ?? 1);
 
     this.driver.runSync(
-      'UPDATE libraries SET is_enabled = ?, auto_sync_timeline = ?, updated_at = ? WHERE id = ?',
-      [nextIsEnabled, nextAutoSync, Date.now(), existing.id]
+      'UPDATE libraries SET is_enabled = ?, auto_sync_timeline = ?, auto_organize = ?, updated_at = ? WHERE id = ?',
+      [nextIsEnabled, nextAutoSync, nextAutoOrganize, Date.now(), existing.id]
     );
     this.invalidateCache();
   }
@@ -714,26 +775,87 @@ export class LibrariesStore {
     const showOnHome = Number(l.show_on_home ?? (parentSlug ? 0 : 1));
     const isEnabled = Number(l.is_enabled ?? 1);
     const autoSyncTimeline = Number(l.auto_sync_timeline ?? 1);
+    const autoOrganize = Number(l.auto_organize ?? 1);
     this.driver.runSync(
-      `INSERT INTO libraries (id, slug, name, description, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, fields_json, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO libraries (id, slug, name, description, ai_prompt, icon, color, parent_slug, show_on_home, is_enabled, auto_sync_timeline, auto_organize, fields_json, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(l.id),
         String(l.slug),
         String(l.name),
         String(l.description ?? ''),
+        String(l.ai_prompt ?? ''),
         String(l.icon ?? '📦'),
         String(l.color ?? 'teal'),
         parentSlug,
         showOnHome,
         isEnabled,
         autoSyncTimeline,
+        autoOrganize,
         String(l.fields_json),
         Number(l.sort_order ?? 0),
         Number(l.created_at ?? Date.now()),
         Number(l.updated_at ?? Date.now()),
       ]
     );
+  }
+
+  /**
+   * 针对从旧版本迁移或旧版备份恢复但缺少 ai_prompt / aiHint 的内置模板分类，按需补齐默认 AI 提示词（不覆盖已有用户内容）
+   */
+  backfillTemplateAiMetadata(templates: readonly LibraryBlueprint[]): void {
+    const tplBySlug = new Map(templates.map((t) => [t.slug, t]));
+    const rows = this.driver.getAllSync<{
+      id: string;
+      slug: string;
+      description: string;
+      ai_prompt: string;
+      fields_json: string;
+    }>('SELECT id, slug, description, ai_prompt, fields_json FROM libraries');
+
+    for (const r of rows) {
+      const tpl = tplBySlug.get(r.slug);
+      if (!tpl) continue;
+
+      const nextAiPrompt = r.ai_prompt.trim() ? r.ai_prompt : (tpl.aiPrompt?.trim() ?? '');
+      // 同步精简旧版 daily_bills 混入界面简介的冗长防重规则
+      const nextDescription =
+        r.slug === 'daily_bills' && r.description.includes('以免重复计费')
+          ? (tpl.description ?? r.description)
+          : r.description;
+
+      let fieldsChanged = false;
+      let nextFieldsJson = r.fields_json;
+      try {
+        const curFields = JSON.parse(r.fields_json) as FieldDef[];
+        const tplFieldMap = new Map(tpl.fields.map((f) => [f.key, f]));
+        const mergedFields = curFields.map((f) => {
+          const tf = tplFieldMap.get(f.key);
+          if (!f.aiHint && tf?.aiHint) {
+            fieldsChanged = true;
+            return { ...f, aiHint: tf.aiHint };
+          }
+          return f;
+        });
+        if (fieldsChanged) {
+          nextFieldsJson = JSON.stringify(mergedFields);
+        }
+      } catch {
+        // ignore invalid json
+      }
+
+      if (
+        nextAiPrompt !== r.ai_prompt ||
+        nextDescription !== r.description ||
+        fieldsChanged
+      ) {
+        this.driver.runSync(
+          'UPDATE libraries SET description = ?, ai_prompt = ?, fields_json = ? WHERE id = ?',
+          [nextDescription, nextAiPrompt, nextFieldsJson, r.id]
+        );
+      }
+    }
+    this.invalidateCache();
   }
 
   insertRawLibraryView(lv: Record<string, unknown>): void {

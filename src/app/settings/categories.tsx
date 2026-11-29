@@ -98,6 +98,7 @@ function CategoryItemRow({
               <Text style={styles.itemMeta} numberOfLines={1}>
                 {library.entryCount} 条记录 · {library.fields.length} 字段 ·{' '}
                 {library.viewList.length} 视图
+                {!library.autoOrganize ? ' · 不自动归类' : library.aiPrompt ? ' · 含AI规则' : ''}
                 {!library.autoSyncTimeline ? ' · 不同步日常' : ''}
               </Text>
               <View style={styles.configCue}>

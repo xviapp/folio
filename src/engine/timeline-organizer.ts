@@ -160,7 +160,10 @@ function sanitizeDraftsForAutoCommit(
   // 先在完整草稿序列上执行 @prev -> @draft 绑定，确保删除无效/停用草稿后后续有效引用不漂移
   const normalizedAll = normalizeCaptureDrafts(rawDrafts, enabledLibMap);
 
-  const enabledCandidates = normalizedAll.filter((d) => enabledLibMap.has(d.librarySlug));
+  const enabledCandidates = normalizedAll.filter((d) => {
+    const lib = enabledLibMap.get(d.librarySlug);
+    return Boolean(lib && lib.autoOrganize !== false);
+  });
   const candidateExistingIds = collectReferencedExistingEntryIds(enabledCandidates, enabledLibMap);
   const existingSummaryMap =
     candidateExistingIds.length > 0

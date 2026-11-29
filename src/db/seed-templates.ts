@@ -71,12 +71,15 @@ export function buildDefaultSeedBundle(): SeedBundle {
     {
       slug: 'diary',
       name: '日记',
-      description: '记录每天发生的事、心情、天气与生活随笔，完整保留个人文字感受',
+      description: '记录每天发生的事、心情、天气与生活随笔',
+      aiPrompt:
+        '仅当内容包含个人情绪抒发、生活随笔、感悟复盘或明确日记叙事时归入本分类；干脆的单一记账、购物、读书页码等纯事实流水不要额外凑数生成日记。尽量忠实保留用户的原始感受措辞。',
       icon: '✍️',
       color: 'emerald',
       showOnHome: true,
       isEnabled: true,
       autoSyncTimeline: true,
+      autoOrganize: true,
       fields: [
         {
           key: 'content',
@@ -85,6 +88,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
           multiline: true,
           required: true,
           placeholder: '写下今天发生的事或此刻的心情...',
+          aiHint: '尽量保留用户原有的个人表达与情绪细节，不要生硬缩写成干瘪摘要',
         },
         { key: 'diary_date', label: '日期', type: 'date', required: true },
         {
@@ -119,6 +123,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
           label: '标签',
           type: 'multi_select',
           required: false,
+          aiHint: '最多选 2 个最贴切的标签，不匹配可留空',
           options: [
             { value: '生活碎片', color: '#059669' },
             { value: '阅读感悟', color: '#0d9488' },
@@ -149,12 +154,15 @@ export function buildDefaultSeedBundle(): SeedBundle {
     {
       slug: 'my_assets',
       name: '物品与购物',
-      description: '追踪长期持有物品与购物心愿单、购入价、后续配件维护投入、残值与真实日均持有成本',
+      description: '追踪长期持有物品与心愿单、购入价、配件维护与真实日均持有成本',
+      aiPrompt:
+        '购买或种草耐用实物商品（数码、家电、服饰鞋包、家具、户外装备等）时归入本分类；日常餐饮外卖、日用消耗品或服务充值归入消费记录而非本分类。若实际已付款购买且启用了消费记录，可同时在消费记录记一笔购入支出。',
       icon: '🛍️',
       color: 'teal',
       showOnHome: true,
       isEnabled: true,
       autoSyncTimeline: true,
+      autoOrganize: true,
       fields: [
         { key: 'item_name', label: '物品名称', type: 'text', required: true },
         {
@@ -178,6 +186,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
           label: '使用状态',
           type: 'select',
           required: true,
+          aiHint: '已购入默认选「常用中」，仅表达种草或打算买时选「想买」',
           options: [
             { value: '想买', color: '#2563eb' },
             { value: '常用中', color: '#059669' },
@@ -246,13 +255,15 @@ export function buildDefaultSeedBundle(): SeedBundle {
     {
       slug: 'daily_bills',
       name: '消费记录',
-      description:
-        '记录日常开销流水；仅在购买已有物品的后续配件、维修或耗材时关联对应物品，购入物品主体请直接记在「物品与购物」以免重复计费',
+      description: '记录日常开销流水、消费分类与支付账户',
+      aiPrompt:
+        '凡涉及真实金钱支出、账单、充值或小票消费均归入本分类（小票图片提取商户/摘要与实付金额）。购买新物品或书籍时可与对应分类同时记一笔支出，但首次购入切勿填写关联物品字段，避免重复计费。',
       icon: '🧾',
       color: 'amber',
       showOnHome: true,
       isEnabled: true,
       autoSyncTimeline: true,
+      autoOrganize: true,
       fields: [
         { key: 'title', label: '消费事项', type: 'text', required: true },
         { key: 'amount', label: '金额', type: 'currency', required: true, unit: '元' },
@@ -286,6 +297,8 @@ export function buildDefaultSeedBundle(): SeedBundle {
           label: '关联物品（配件/维护）',
           type: 'relation',
           required: false,
+          aiHint:
+            '首次购买新物品主体时必须留空（避免与物品购入价重复计费）；仅在为已有物品购买后续配件、维修或耗材时填入对应已有物品 ID',
           relationConfig: {
             targetLibrarySlug: 'my_assets',
             allowMultiple: false,
@@ -323,11 +336,14 @@ export function buildDefaultSeedBundle(): SeedBundle {
       slug: 'books',
       name: '阅读书架',
       description: '在读与已读书单，关联附属「阅读记录」自动汇总当前页码、阅读进度与累计时长',
+      aiPrompt:
+        '买书、想读某本书，或首次记录某本尚未入库书籍的阅读进度时，先在本分类新建该书籍档案；若目录候选里已存在该书，直接引用已有书籍 ID 即可，切勿重复建书。',
       icon: '📚',
       color: 'teal',
       showOnHome: true,
       isEnabled: true,
       autoSyncTimeline: true,
+      autoOrganize: true,
       fields: [
         { key: 'book_title', label: '书名', type: 'text', required: true },
         { key: 'author', label: '作者', type: 'text', required: false },
@@ -430,18 +446,22 @@ export function buildDefaultSeedBundle(): SeedBundle {
       slug: 'reading_logs',
       name: '阅读记录',
       description: '依附于「阅读书架」的进度打卡、金句书摘与章节随感流水',
+      aiPrompt:
+        '当记录具体读到多少页、阅读时长、金句书摘或章节读后感时归入本分类，并通过所属书籍字段关联目标书目（尚未入库的新书可在同批先建书籍档案再用 "@prev:0" 关联）。',
       icon: '📝',
       color: 'teal',
       parentLibrarySlug: 'books',
       showOnHome: false,
       isEnabled: true,
       autoSyncTimeline: true,
+      autoOrganize: true,
       fields: [
         {
           key: 'book',
           label: '所属书籍',
           type: 'relation',
           required: false,
+          aiHint: '优先匹配已有阅读书架中的书籍 ID；若同批刚新建该书则填 "@prev:<下标>"',
           relationConfig: {
             targetLibrarySlug: 'books',
             allowMultiple: false,
@@ -454,6 +474,7 @@ export function buildDefaultSeedBundle(): SeedBundle {
           required: false,
           multiline: true,
           placeholder: '摘抄触动你的原句、章节要点或当下想法...',
+          aiHint: '若有原文摘抄或个人读后感请完整保留原句',
         },
         { key: 'read_date', label: '阅读日期', type: 'date', required: true },
         { key: 'end_page', label: '读至页码', type: 'number', required: false, unit: '页' },
@@ -862,11 +883,14 @@ export const BUILT_IN_EXTENSION_TEMPLATES: readonly BuiltInExtensionTemplate[] =
         slug: 'media_vault',
         name: '影视游',
         description: '观影、追剧与游戏通关海报墙，支持一句话补全简介与个人短评',
+        aiPrompt:
+          '观影、追剧、看纪录片或通关游戏时归入本分类；可结合常识或联网资料补全导演/制作人与准确媒介类型，个人短评忠实保留用户原话。',
         icon: '🎬',
         color: 'blue',
         showOnHome: true,
         isEnabled: true,
         autoSyncTimeline: true,
+        autoOrganize: true,
         fields: [
           { key: 'work_title', label: '作品名称', type: 'text', required: true },
           { key: 'creator', label: '导演 / 制作人', type: 'text', required: false },
@@ -926,11 +950,14 @@ export const BUILT_IN_EXTENSION_TEMPLATES: readonly BuiltInExtensionTemplate[] =
         slug: 'med_cabinet',
         name: '家庭药箱',
         description: '药品库存与保质期预警，自动统计关联用药打卡次数',
+        aiPrompt:
+          '新购入或盘点家中常备药品、保健品库存与有效期时归入本分类（药盒照片提取药名、规格用量与有效期）；日常吃药打卡请归入健康与用药打卡而非重复建药。',
         icon: '💊',
         color: 'rose',
         showOnHome: true,
         isEnabled: true,
         autoSyncTimeline: true,
+        autoOrganize: true,
         fields: [
           { key: 'med_name', label: '药品名称', type: 'text', required: true },
           {
@@ -1006,11 +1033,14 @@ export const BUILT_IN_EXTENSION_TEMPLATES: readonly BuiltInExtensionTemplate[] =
         slug: 'health_logs',
         name: '健康与用药打卡',
         description: '记录身体不适症状、睡眠精力与关联服药流水',
+        aiPrompt:
+          '记录身体不适症状、睡眠精力状态或日常服药打卡时归入本分类；若服用了家庭药箱中已有的药品，请在服用药品字段关联对应药品 ID。',
         icon: '🩺',
         color: 'emerald',
         showOnHome: true,
         isEnabled: true,
         autoSyncTimeline: true,
+        autoOrganize: true,
         fields: [
           { key: 'log_title', label: '记录摘要', type: 'text', required: true },
           { key: 'log_date', label: '日期', type: 'date', required: true },

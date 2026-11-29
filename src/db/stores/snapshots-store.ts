@@ -1396,20 +1396,24 @@ export class SnapshotsStore {
         const prevShowOnHome = Number(prev.show_on_home ?? (prevParentSlug ? 0 : 1));
         const prevIsEnabled = Number(prev.is_enabled ?? 1);
         const prevAutoSync = Number(prev.auto_sync_timeline ?? 1);
+        const prevAutoOrganize = Number(prev.auto_organize ?? 1);
+        const prevAiPrompt = String(prev.ai_prompt ?? '');
         if (curRow) {
           this.driver.runSync(
             `UPDATE libraries
-             SET name = ?, description = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, fields_json = ?, updated_at = ?
+             SET name = ?, description = ?, ai_prompt = ?, icon = ?, color = ?, parent_slug = ?, show_on_home = ?, is_enabled = ?, auto_sync_timeline = ?, auto_organize = ?, fields_json = ?, updated_at = ?
              WHERE id = ?`,
             [
               String(prev.name),
               String(prev.description ?? ''),
+              prevAiPrompt,
               String(prev.icon ?? '📦'),
               String(prev.color ?? 'teal'),
               prevParentSlug,
               prevShowOnHome,
               prevIsEnabled,
               prevAutoSync,
+              prevAutoOrganize,
               String(prev.fields_json),
               Number(prev.updated_at ?? Date.now()),
               prevLibId,

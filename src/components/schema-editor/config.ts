@@ -24,9 +24,11 @@ export interface SchemaDraftState {
   icon: string;
   color: AccentTone;
   description: string;
+  aiPrompt: string;
   parentLibrarySlug: string;
   showOnHome: boolean;
   autoSyncTimeline: boolean;
+  autoOrganize: boolean;
   fields: FieldDef[];
   titleFieldKey: string;
   subtitleFieldKey: string;
@@ -61,9 +63,11 @@ export function buildInitialSchemaDraft(
       icon: existingLibrary.icon,
       color: existingLibrary.color,
       description: existingLibrary.description,
+      aiPrompt: existingLibrary.aiPrompt,
       parentLibrarySlug: existingLibrary.parentLibrarySlug ?? '',
       showOnHome: existingLibrary.parentLibrarySlug ? existingLibrary.showOnHome : true,
       autoSyncTimeline: existingLibrary.autoSyncTimeline,
+      autoOrganize: existingLibrary.autoOrganize,
       fields: existingLibrary.fields.map((f) => ({ ...f })),
       titleFieldKey: existingLibrary.views.card.titleFieldKey || existingLibrary.fields[0]?.key || '',
       subtitleFieldKey: existingLibrary.views.card.subtitleFieldKey ?? '',
@@ -105,11 +109,13 @@ export function buildInitialSchemaDraft(
       slug,
       name: '',
       description: '',
+      aiPrompt: '',
       icon: '📝',
       color: presetParent.color,
       parentLibrarySlug: presetParent.slug,
       showOnHome: false,
       autoSyncTimeline: true,
+      autoOrganize: true,
       fields: [
         {
           key: `parent_${presetParent.slug}`.slice(0, 28),
@@ -142,11 +148,13 @@ export function buildInitialSchemaDraft(
     slug,
     name: '',
     description: '',
+    aiPrompt: '',
     icon: '📒',
     color: 'teal',
     parentLibrarySlug: '',
     showOnHome: true,
     autoSyncTimeline: true,
+    autoOrganize: true,
     fields: [
       { key: 'title', label: '名称标题', type: 'text', required: true },
       {
@@ -509,11 +517,13 @@ export function buildSchemaSavePayload(
     slug: cleanSlug,
     name: draft.name.trim(),
     description: draft.description.trim(),
+    aiPrompt: draft.aiPrompt.trim(),
     icon: draft.icon.trim() || '📦',
     color: draft.color,
     parentLibrarySlug: resolvedParentSlug,
     showOnHome: resolvedParentSlug ? draft.showOnHome : true,
     autoSyncTimeline: draft.autoSyncTimeline,
+    autoOrganize: draft.autoOrganize,
     fields: draft.fields,
     views: {
       card: resolvedBundleCard,

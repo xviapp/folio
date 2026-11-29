@@ -103,8 +103,15 @@ export class OmniRepository {
       this.timelineStore
     );
 
-    initCoreSchema(this.driver);
+    const prevSchemaVersion = initCoreSchema(this.driver);
     this.driver.withTransactionSync(() => {
+      if (prevSchemaVersion > 0 && prevSchemaVersion < 3) {
+        const allBuiltInTemplates = [
+          ...buildDefaultSeedBundle().libraries,
+          ...BUILT_IN_EXTENSION_TEMPLATES.flatMap((pack) => pack.libraries),
+        ];
+        this.librariesStore.backfillTemplateAiMetadata(allBuiltInTemplates);
+      }
       this.librariesStore.ensureViewsCompiled();
     });
   }
@@ -1011,9 +1018,11 @@ export class OmniRepository {
         slug: l.slug,
         name: l.name,
         description: l.description,
+        aiPrompt: l.aiPrompt,
         icon: l.icon,
         parentLibrarySlug: l.parentLibrarySlug,
         isEnabled: l.isEnabled,
+        autoOrganize: l.autoOrganize,
         fields: l.fields,
         recentEntries,
       };

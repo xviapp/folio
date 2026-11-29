@@ -3,9 +3,8 @@ import type { Href } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
-import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import type { ThemeTokens } from '@/constants/design-tokens';
-import { readAtRevision, useOmniModalActions, useRepository } from '@/context/omni-context';
+import { readAtRevision, useRepository } from '@/context/omni-context';
 import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import { formatShortRelativeTime } from '@/engine/date';
@@ -14,7 +13,6 @@ import { useSafeNavigation } from '@/utils/navigation';
 export default function TopicsScreen() {
   const nav = useSafeNavigation();
   const { repo, libraries, revision, persistWarning, dismissPersistWarning } = useRepository();
-  const { openOmniCapture } = useOmniModalActions();
   const { colors, tones } = useTheme();
   const styles = useThemedStyles(createStyles);
 
@@ -239,18 +237,6 @@ export default function TopicsScreen() {
           </View>
         )}
       </ScrollView>
-
-      <FloatingAssistantButton
-        id="btn-topics-customize"
-        voiceButtonId="btn-topics-customize-voice"
-        label="定制"
-        accessibilityLabel="AI 定制专题与分类结构"
-        voiceAccessibilityLabel="语音定制专题与分类结构"
-        icon="sliders"
-        iconSize={15}
-        onPress={() => openOmniCapture(undefined, 'text', 'topics')}
-        onVoicePress={() => openOmniCapture(undefined, 'voice', 'topics')}
-      />
     </View>
   );
 }
@@ -287,7 +273,7 @@ const createStyles = ({ colors, isDark }: ThemeTokens) =>
       alignSelf: 'center',
       paddingHorizontal: 18,
       paddingTop: 4,
-      paddingBottom: 96,
+      paddingBottom: 32,
       gap: 14,
     },
     warnBanner: {

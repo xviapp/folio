@@ -49,12 +49,16 @@ export interface LibraryRecord {
   slug: string;
   name: string;
   description: string;
+  /** 专供 AI 识别归类、多模态提取与统计口径参考的表级规则说明 */
+  aiPrompt: string;
   icon: string;
   color: AccentTone;
   parentLibrarySlug: string | null;
   showOnHome: boolean;
   isEnabled: boolean;
   autoSyncTimeline: boolean;
+  /** 是否允许日常时间线自动归类向本表新建记录（false 时仅允许引用已有条目） */
+  autoOrganize: boolean;
   fields: FieldDef[];
   /** 由独立 library_views 表驱动的按需视图列表（有序） */
   viewList: LibraryViewRecord[];
@@ -76,6 +80,7 @@ export interface BuiltInExtensionTemplate {
 export interface LibraryPreferencesPatch {
   isEnabled?: boolean;
   autoSyncTimeline?: boolean;
+  autoOrganize?: boolean;
 }
 
 export interface TimelineSummaryStats {
@@ -266,9 +271,11 @@ export interface LibraryCatalogItem {
   slug: string;
   name: string;
   description: string;
+  aiPrompt?: string;
   icon: string;
   parentLibrarySlug?: string | null;
   isEnabled?: boolean;
+  autoOrganize?: boolean;
   fields: FieldDef[];
   recentEntries?: Array<{ id: string; title: string }>;
 }

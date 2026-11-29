@@ -84,14 +84,16 @@ describe('1. Clean v2 schema, idempotency, cascades & v_timeline view', () => {
 
     const ver = driver.getFirstSync<{ user_version: number }>('PRAGMA user_version');
     assert.equal(ver?.user_version, LATEST_SCHEMA_VERSION);
-    assert.equal(LATEST_SCHEMA_VERSION, 2);
+    assert.equal(LATEST_SCHEMA_VERSION, 3);
 
     const libCols = driver
       .getAllSync<{ name: string }>('PRAGMA table_info(libraries)')
       .map((c) => c.name);
-    assert.equal(libCols.includes('views_json'), false, 'v2 libraries table must not contain views_json');
+    assert.equal(libCols.includes('views_json'), false, 'v2+ libraries table must not contain views_json');
     assert.ok(libCols.includes('is_enabled'));
     assert.ok(libCols.includes('auto_sync_timeline'));
+    assert.ok(libCols.includes('ai_prompt'));
+    assert.ok(libCols.includes('auto_organize'));
 
     assert.equal(repo1.listLibraries().length, 0);
     assert.equal(repo1.listTimelinePosts().length, 0);

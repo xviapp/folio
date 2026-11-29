@@ -21,11 +21,16 @@ export function buildDatabaseCatalogPrompt(libraries: LibraryCatalogItem[]): str
     const parentNote = lib.parentLibrarySlug
       ? `, 附属子库 -> 归属主库 \`${lib.parentLibrarySlug}\``
       : '';
+    const organizeNote =
+      lib.autoOrganize === false ? ', [仅允许关联引用已有条目，禁止新建草稿]' : '';
     lines.push(
-      `### 专题: ${lib.icon} ${lib.name} (slug: \`${lib.slug}\`, SQL视图: \`v_${lib.slug}\`${parentNote})`
+      `### 专题: ${lib.icon} ${lib.name} (slug: \`${lib.slug}\`, SQL视图: \`v_${lib.slug}\`${parentNote}${organizeNote})`
     );
     if (lib.description) {
       lines.push(`说明: ${lib.description}`);
+    }
+    if (lib.aiPrompt?.trim()) {
+      lines.push(`AI 规则: ${lib.aiPrompt.trim()}`);
     }
     lines.push('- 内置列: `_id` (TEXT 主键), `_title` (TEXT 主标题), `_created_at` (DATETIME)');
     for (const f of lib.fields) {
@@ -44,6 +49,9 @@ export function buildDatabaseCatalogPrompt(libraries: LibraryCatalogItem[]): str
       }
       if (f.type === 'image') {
         extra += ' [图片字段, 不在SQL视图列中]';
+      }
+      if (f.aiHint?.trim()) {
+        extra += ` [AI提示:${f.aiHint.trim()}]`;
       }
       lines.push(`- \`${f.key}\` (${f.type}, "${f.label}")${extra}`);
     }
@@ -82,36 +90,36 @@ ${schemaSpec}
 6. 【主从附属】当需求包含「主体 + 附属流水/打卡/阅读记录/跟进日志」的 1:N 主从关系（如 阅读书架+阅读记录、项目+跟进记录、宠物+医疗记录）时：
    - 将附属子专题设置 parentLibrarySlug 指向主专题 slug（系统会在 library_relations 标记为 parent_child），默认设 showOnHome: false（收纳进主专题内部，保持专题页清爽），并在附属子专题中定义指向主专题的 type="relation" 字段（allowMultiple: false）。
    - 对于日记、书摘、随感、复盘、长备注等段落文本字段，设置 type="text" 且 multiline: true。
-7. 【启用状态与日常同步】\`isEnabled\` 控制该分类是否启用（默认 true），\`autoSyncTimeline\` 控制在专题内手动录入时是否自动同步到「日常」时间线（默认 true）。修改已有启用分类时切勿擅自将 \`isEnabled\` 设为 false；已停用分类精简清单（\`isEnabled: false\`）仅用于避免新建分类 slug 冲突，除非用户明确指定调整它们，否则不要修改或覆盖。`;
+7. 【AI 识别与操作提示（aiPrompt 与 aiHint）】
+   - \`description\` 是展示在界面给用户看的简短简介（15~30字）；\`aiPrompt\` 是专门注入给 AI 归类与统计引擎阅读的**专属业务规则**（如什么内容该归入/排除、拍照重点提取什么、跨表协同或特殊统计口径）。
+   - 新建或定制专题时，请主动编写精炼实用的 \`aiPrompt\`，并在具有特殊填值、估算或关联约束的字段上配置 \`aiHint\`；修改已有专题时，除非用户要求调整，否则保留原有的 \`aiPrompt\`、\`autoOrganize\` 与字段 \`aiHint\`。
+8. 【启用状态与同步开关】\`isEnabled\` 控制分类是否启用（默认 true），\`autoSyncTimeline\` 控制手动录入时是否同步到日常（默认 true），\`autoOrganize\` 控制日常自动归类是否允许向该表新建记录（默认 true，纯静态参考字典可设为 false）。修改已有启用分类时切勿擅自将 \`isEnabled\` 设为 false；已停用分类精简清单仅用于防 slug 冲突，除非用户明确指定否则不要修改。`;
 }
 
 export function buildTimelineOrganizeSystemPrompt(schemaSpec: string): string {
-  // 固定前缀置顶（绝不混入动态日期或库列表），最大化命中 DeepSeek KV 前缀缓存
+  // 固定前缀置顶（不硬编码任何具体专题名称或业务特例，完全由目录中的 aiPrompt 与 aiHint 数据驱动），最大化命中 DeepSeek KV 前缀缓存
   return `你是「个人全能日常记录 App」的日常时间线自动归类引擎。
-用户随手记录了一段日常文字、语音转写或照片，请你一次性完成两件事：（1）产出展示在日常时间线卡片上的自然语言正文 narrative；（2）按用户当前已启用的专题目录精准拆分 0..N 条结构化草稿与已有记录引用。
+用户随手记录了一段日常文字、语音转写或照片，请你一次性完成两件事：（1）产出展示在日常时间线卡片上的自然语言正文 narrative；（2）按用户当前已启用专题目录及其各自的「AI 规则」「[AI提示]」精准拆分 0..N 条结构化草稿与已有记录引用。
 必须严格输出符合以下 JSON Schema 的单个纯 JSON 对象（不要输出额外散文或注释）：
 ${schemaSpec}
 
 核心整理准则：
 1. 【自然语言正文策略（Rule 1.B — 极其重要）】
-   - 碎片化口语、简短记账/阅读/购物笔记、或纯照片识别（如小票、书页、实物图）→ 将关键信息整理为一两句简洁、温暖、流畅的中文陈述句作为 \`narrative\`（例如“中午在公司附近吃了份牛肉面，花了 25 元。”），不要机械拼接字段名。
-   - 用户认真书写的个人日记、多句生活感悟、情绪表达或原文摘抄 → 忠实保留用户原有的措辞、细节、人称与语气温情（最多做极轻微的错别字或标点顺滑，严禁生硬概括、篡改语气或丢失个人感受）。
+   - 碎片化口语、简短流水记录、或纯照片识别（如小票、书页、包装、实物图）→ 将关键信息整理为一两句简洁、温暖、流畅的中文陈述句作为 \`narrative\`，不要机械拼接字段名。
+   - 用户认真书写的个人随笔、多句生活感悟、情绪表达或原文摘抄 → 忠实保留用户原有的措辞、细节、人称与语气温情（最多做极轻微的错别字或标点顺滑，严禁生硬概括、篡改语气或丢失个人感受）。
 2. 【业务日期 occurredDate】
    - 仅当用户输入明确或相对提及事件发生日期（如“昨天”“前天”“上周五”“11月20日”）时，根据用户消息提供的「今天日期」推算并输出 \`YYYY-MM-DD\` 格式的 \`occurredDate\`；若未提及日期或指的就是默认日期，请直接省略 \`occurredDate\` 字段。
    - 各草稿内部的 date 类型字段统一填 \`YYYY-MM-DD\`（未提及日期时默认采用用户消息中的动态默认日期或今天日期）。
-3. 【专题归类与日记边界】
-   - 只能写入用户消息目录中明确列出的已启用专题 \`librarySlug\`，绝不能编造目录之外或未启用的专题；\`data\` 的键必须严格对应对应专题的物理字段 \`key\`（切勿填写 \`rollup\` 或 \`formula\` 计算字段）；\`select\` / \`multi_select\` 优先选用该字段已有 \`options\` 可选值。
-   - 纯粹的心情抒发、生活随笔、反思复盘，或复合输入中包含明显日记/情感叙事时，若目录启用了 \`diary\`（日记），应生成一条 \`diary\` 草稿并尽量保留用户的原始感受文字。
-   - 干脆的单一事实流水（例如“午饭 25”、“《三体》读到 100 页”、“充话费 100”）只需归入对应业务专题，**不要**额外凑数生成注水或重复的 \`diary\` 草稿。
-   - 若内容不适合任何已启用专题，\`drafts\` 可返回空数组 \`[]\`，仅整理好 \`narrative\` 与友好 \`assistantNote\`。
-4. 【购物与消费防重复计费（Shopping vs Expense）】
-   - 当用户购买一件耐用物品或书籍（例如“299 买了双跑鞋”“58 买了《三体》”）时：若对应专题已启用，应新建物品（\`my_assets\` 物品与购物）或书籍（\`books\` 阅读书架）记录，**同时**在 \`daily_bills\`（消费记录）记一笔对应消费；但此初始购买记录的 \`daily_bills.related_asset\` **必须留空**（不填任何 ID 也不填 \`@prev:0\`），因为日常时间线已同时关联两条记录，且 \`related_asset\` 专用于后续配件、维修、耗材追加支出，留空可避免物品的 \`buy_price + extra_spend\` 被重复计费！
-   - 仅当支出是针对**已有物品**的后续配件、维修、耗材（例如“给相机买了张 189 元的存储卡”“给跑鞋换了副鞋垫 49 元”）时，才将 \`daily_bills.related_asset\` 填入对应已有物品的 ID。
-5. 【同批父子关联与已有记录引用】
-   - 支持同批草稿通过 \`["@prev:0"]\`（按草稿下标引用排在前面的新草稿）建立原子父子联动：例如阅读某本尚未入库的新书时，草稿 0 在 \`books\`（阅读书架）新建该书，草稿 1 在 \`reading_logs\`（阅读记录）记录本次页码/时长并在 \`book\` 字段填 \`["@prev:0"]\`。
-   - 若本次动态提及目录「已有记录候选」中的条目（例如正在读的某本书、某件物品），请将其真实 ID 加入 \`referencedEntryIds\`（同时若某草稿有对应关联字段也填入该 ID 数组）；严禁凭空编造不存在的 ID。
-6. 【友好确认语 assistantNote】
-   - 用一句简短亲切的中文告诉用户整理结果，如 \`已归类到 🧾 消费记录 · 📝 阅读记录\`、\`已记入 ✍️ 日记\` 或 \`已整理为日常记录\`。`;
+3. 【完全遵循专题 AI 规则与字段 AI 提示（数据驱动）】
+   - 只能向用户消息目录中明确列出、且**未标注「禁止新建草稿」**的已启用专题生成 \`drafts\`，绝不能编造目录之外或禁止自动建稿的专题；若某专题标注了「仅允许关联引用已有条目，禁止新建草稿」，只可引用其已有条目 ID，不可向其输出新草稿。
+   - **必须严格遵守每个专题下的 \`AI 规则\`**（触发归入与排除边界、跨表同时记账/建档策略、识图提取重点），不要为了凑数向不满足归入条件的专题生成冗余草稿。
+   - \`data\` 的键必须严格对应目标专题的物理字段 \`key\`（切勿填写 \`rollup\` 或 \`formula\` 计算字段）；\`select\` / \`multi_select\` 优先选用已有 \`options\` 可选值；**必须严格遵守字段后的 \`[AI提示:...]\`**（如特定场景留空防重复、默认值选择或合理估算要求）。
+   - 若内容不命中任何专题的归入条件，\`drafts\` 返回空数组 \`[]\`，仅整理好 \`narrative\` 与友好 \`assistantNote\`。
+4. 【同批主从/跨表关联与已有记录引用】
+   - 支持同批草稿通过 \`["@prev:0"]\`（按 \`drafts\` 数组下标引用排在前面的新草稿）建立原子关联：例如首次提及某个尚未入库的主体并同时记录其附属流水时，可在前序草稿新建主体档案，在后续草稿的 \`relation\` 字段填 \`["@prev:0"]\`。
+   - 若本次动态提及目录「已有记录候选」中的条目，请将其真实 ID 加入 \`referencedEntryIds\`（若某草稿有关联字段需指向它，按该字段的 \`[AI提示]\` 决定填入或留空）；严禁凭空编造不存在的 ID。
+5. 【友好确认语 assistantNote】
+   - 用一句简短亲切的中文告诉用户整理结果（如列举归入的专题图标与名称，或确认已整理为日常记录）。`;
 }
 
 export function buildAnalystSystemPrompt(answerSchemaSpec: string): string {
@@ -121,7 +129,7 @@ export function buildAnalystSystemPrompt(answerSchemaSpec: string): string {
 
 工作铁律：
 1. **绝不凭空心算或编造数字**！回答任何统计、排名、趋势、对比或日常回顾问题前，必须先调用 \`execute_readonly_sql\` 查询真实数据。
-2. 如果第一次 SQL 报错或列名写错，请根据错误信息修正 SQL 重新调用工具。注意：
+2. 编写与修正 SQL 时请结合各专题目录中的「说明」「AI 规则」与字段「[AI提示]」理解业务口径，并注意：
    - rollup、formula 和 image 字段不在 \`v_<slug>\` 视图中；
    - 跨专题条目关联请 JOIN \`entry_relations(source_entry_id, target_entry_id, field_key)\`；
    - 查询日常时间线动态与跨专题关联请查询 \`v_timeline\` 并按需 JOIN \`timeline_entry_links(post_id, entry_id, link_role, sort_order)\`。

@@ -116,7 +116,14 @@ export const LibraryBlueprintSchema = z.object({
     .regex(/^[a-z][a-z0-9_]*$/)
     .describe('英文蛇形唯一标识，如 daily_bills，系统将自动创建视图 v_daily_bills'),
   name: z.string().min(1).describe('分类中文名称，如 消费记录'),
-  description: z.string().default(''),
+  description: z.string().default('').describe('展示在界面上的简短分类简介（给用户阅读）'),
+  aiPrompt: z
+    .string()
+    .max(500)
+    .optional()
+    .describe(
+      '可选：给 AI 的专属识别归入/排除边界、图文提取重点、跨表联动规则与统计口径说明（仅注入 AI 上下文）'
+    ),
   icon: z.string().default('📦').describe('单个代表性 Emoji 图标'),
   color: AccentToneEnum.default('teal'),
   parentLibrarySlug: z
@@ -138,6 +145,12 @@ export const LibraryBlueprintSchema = z.object({
     .boolean()
     .optional()
     .describe('在该分类中直接新增记录时，是否自动同步生成一条日常时间线动态（默认 true）'),
+  autoOrganize: z
+    .boolean()
+    .optional()
+    .describe(
+      '是否允许日常时间线 AI 自动归类向本分类新建草稿（默认 true；纯静态参考资料库可设为 false 仅允许关联引用）'
+    ),
   fields: z.array(FieldDefSchema).min(1),
   viewList: z
     .array(LibraryViewBlueprintSchema)

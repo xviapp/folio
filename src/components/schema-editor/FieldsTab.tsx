@@ -193,6 +193,20 @@ export function FieldsTab({
                   </View>
                 ) : null}
 
+                {field.type !== 'rollup' && field.type !== 'formula' ? (
+                  <View style={styles.aiHintBox}>
+                    <Text style={styles.typeGroupLabel}>AI 填值提示（可选）</Text>
+                    <TextInput
+                      value={field.aiHint ?? ''}
+                      onChangeText={(v) => onUpdateField(index, { aiHint: v })}
+                      placeholder="如：首次购入留空、未明说时按常见份量估算..."
+                      placeholderTextColor={colors.inkMuted}
+                      maxLength={160}
+                      style={styles.smallInput}
+                    />
+                  </View>
+                ) : null}
+
                 <Text style={styles.typeGroupLabel}>常用类型</Text>
                 <View style={styles.typeGrid}>
                   {COMMON_FIELD_TYPES.map((t) => {
@@ -297,6 +311,12 @@ export function FieldsTab({
                   })}
                 </View>
               </View>
+            ) : null}
+
+            {!isPickerOpen && field.aiHint?.trim() ? (
+              <Text style={styles.aiHintPreview} numberOfLines={1}>
+                AI 提示：{field.aiHint.trim()}
+              </Text>
             ) : null}
 
             {(field.type === 'select' || field.type === 'multi_select') && (
@@ -811,5 +831,14 @@ const createStyles = ({ colors }: ThemeTokens) =>
       fontSize: 12,
       fontWeight: '600',
       color: colors.inkSecondary,
+    },
+    aiHintBox: {
+      gap: 5,
+    },
+    aiHintPreview: {
+      fontSize: 11,
+      color: colors.brand,
+      fontWeight: '600',
+      paddingHorizontal: 2,
     },
   });
