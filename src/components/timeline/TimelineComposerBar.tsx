@@ -30,6 +30,7 @@ export interface TimelineComposerBarProps {
   onSubmitPost: (payload: { text: string; images: string[] }) => void;
   onSelectManualLibrary: (lib: LibraryRecord) => void;
   onPreviewImage?: (uri: string, caption?: string) => void;
+  onComposerInteract?: () => void;
 }
 
 export function TimelineComposerBar({
@@ -38,6 +39,7 @@ export function TimelineComposerBar({
   onSubmitPost,
   onSelectManualLibrary,
   onPreviewImage,
+  onComposerInteract,
 }: TimelineComposerBarProps) {
   const [text, setText] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
@@ -72,6 +74,7 @@ export function TimelineComposerBar({
   });
 
   const handleToggleVoice = useCallback(async () => {
+    onComposerInteract?.();
     setComposerError(null);
     if (!isRecording && Platform.OS !== 'web' && !hasApiKey) {
       setComposerError('语音听写需要先在「设置」中配置 DeepSeek API Key');
@@ -85,10 +88,11 @@ export function TimelineComposerBar({
     } else {
       await toggleRecording();
     }
-  }, [isRecording, hasApiKey, toggleRecording]);
+  }, [isRecording, hasApiKey, toggleRecording, onComposerInteract]);
 
   const handlePickPhoto = useCallback(
     async (fromCamera: boolean) => {
+      onComposerInteract?.();
       if (pickingImage) return;
       if (attachedImages.length >= MAX_ATTACHED_IMAGES) {
         setComposerError(`单条日常最多附带 ${MAX_ATTACHED_IMAGES} 张图片`);
@@ -108,7 +112,7 @@ export function TimelineComposerBar({
         setPickingImage(false);
       }
     },
-    [pickingImage, attachedImages.length]
+    [pickingImage, attachedImages.length, onComposerInteract]
   );
 
   const handleRemoveImage = useCallback((index: number) => {
@@ -116,9 +120,10 @@ export function TimelineComposerBar({
   }, []);
 
   const handleToggleManualPicker = useCallback(() => {
+    onComposerInteract?.();
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setManualPickerOpen((prev) => !prev);
-  }, []);
+  }, [onComposerInteract]);
 
   const canSend =
     (Boolean(text.trim()) || attachedImages.length > 0) &&
@@ -181,7 +186,7 @@ export function TimelineComposerBar({
         {/* 手动分类记抽屉 */}
         {manualPickerOpen && enabledTopLibraries.length > 0 ? (
           <View style={styles.manualDrawer}>
-            <Text style={styles.manualDrawerLabel}>直接记入对应专题（自动同步到日常）</Text>
+            <Text style={styles.manualDrawerLabel}>选择分类直接记录</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -205,6 +210,9 @@ export function TimelineComposerBar({
                   >
                     <Text style={styles.manualLibIcon}>{lib.icon}</Text>
                     <Text style={[styles.manualLibName, { color: tone.ink }]}>{lib.name}</Text>
+                    {!lib.autoSyncTimeline ? (
+                      <Text style={styles.manualLibSyncBadge}>仅专题</Text>
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -253,7 +261,9 @@ export function TimelineComposerBar({
           <TextInput
             id="input-timeline-composer"
             value={text}
+            onFocus={() => onComposerInteract?.()}
             onChangeText={(val) => {
+              onComposerInteract?.();
               setText(val);
               if (composerError) setComposerError(null);
             }}
@@ -320,6 +330,7 @@ export function TimelineComposerBar({
             <Pressable
               disabled={Boolean(voiceLoadingMsg)}
               onPress={() => void handleToggleVoice()}
+              accessibilityLabel={isRecording ? '正在录音，点击停止' : '语音输入'}
               style={({ pressed }) => [
                 styles.toolBtn,
                 isRecording && styles.toolBtnRecording,
@@ -328,14 +339,14 @@ export function TimelineComposerBar({
               ]}
             >
               <Feather
-                name={isRecording ? 'square' : 'mic'}
+                name="mic"
                 size={15}
                 color={isRecording ? Palette.danger : Palette.inkSecondary}
               />
               <Text
-                style={[styles.toolBtnText, isRecording && { color: Palette.danger }]}
+                style={[styles.toolBtnText, isRecording && styles.toolBtnRecordingText]}
               >
-                {isRecording ? formattedRecordTime : '语音'}
+                {isRecording ? '录音中' : '语音'}
               </Text>
             </Pressable>
           </View>
@@ -496,6 +507,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  manualLibSyncBadge: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: Palette.inkMuted,
+  },
   previewStrip: {
     flexDirection: 'row',
     gap: 8,
@@ -585,6 +601,9 @@ const styles = StyleSheet.create({
   },
   toolBtnRecording: {
     backgroundColor: Palette.dangerSoft,
+  },
+  toolBtnRecordingText: {
+    color: Palette.danger,
   },
   miniSpinner: {
     transform: [{ scale: 0.72 }],

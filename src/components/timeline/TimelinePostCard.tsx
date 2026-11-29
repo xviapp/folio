@@ -26,6 +26,7 @@ export interface TimelinePostCardProps {
   onToggleRawInput: (postId: string) => void;
   onOrganizeNow: (postId: string) => void;
   onOpenSettings: () => void;
+  onEdit: (post: TimelinePostRecord) => void;
   onOpenActionMenu: (post: TimelinePostRecord) => void;
   onOpenEntry: (entryId: string) => void;
   onPreviewImage: (uri: string, caption?: string) => void;
@@ -39,6 +40,7 @@ export function TimelinePostCard({
   onToggleRawInput,
   onOrganizeNow,
   onOpenSettings,
+  onEdit,
   onOpenActionMenu,
   onOpenEntry,
   onPreviewImage,
@@ -120,6 +122,8 @@ export function TimelinePostCard({
             <Pressable
               onPress={() => onToggleRawInput(post.id)}
               hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={rawInputExpanded ? '收起原始输入' : '查看原始输入'}
               style={({ pressed }) => [
                 styles.rawToggleChip,
                 rawInputExpanded && styles.rawToggleChipActive,
@@ -132,7 +136,7 @@ export function TimelinePostCard({
                   rawInputExpanded && styles.rawToggleTextActive,
                 ]}
               >
-                {rawInputExpanded ? '收起原话' : '原话'}
+                {rawInputExpanded ? '收起' : '原话'}
               </Text>
             </Pressable>
           ) : null}
@@ -157,22 +161,24 @@ export function TimelinePostCard({
         </View>
       ) : null}
 
-      {/* 正文 */}
-      {bodyText ? (
-        <Text style={styles.bodyText}>{bodyText}</Text>
-      ) : (
-        <Text style={styles.emptyBodyText}>图片记录</Text>
-      )}
+      {/* 正文（轻触直接进入编辑） */}
+      <Pressable
+        onPress={() => onEdit(post)}
+        accessibilityRole="button"
+        accessibilityLabel="编辑日常记录"
+        style={({ pressed }) => [styles.bodyPressable, pressed && styles.bodyPressablePressed]}
+      >
+        {bodyText ? (
+          <Text style={styles.bodyText}>{bodyText}</Text>
+        ) : (
+          <Text style={styles.emptyBodyText}>图片记录</Text>
+        )}
+      </Pressable>
 
       {/* 可折叠原始输入对比 */}
       {distinctRaw && rawInputExpanded ? (
         <View style={styles.rawBox}>
-          <View style={styles.rawBoxHeader}>
-            <Text style={styles.rawBoxLabel}>原始输入</Text>
-            <Pressable hitSlop={6} onPress={() => onToggleRawInput(post.id)}>
-              <Text style={styles.rawBoxClose}>收起</Text>
-            </Pressable>
-          </View>
+          <Text style={styles.rawBoxLabel}>原始输入</Text>
           <Text style={styles.rawBoxText}>{post.rawInput.trim()}</Text>
         </View>
       ) : null}
@@ -401,6 +407,12 @@ const styles = StyleSheet.create({
     color: Palette.danger,
     lineHeight: 17,
   },
+  bodyPressable: {
+    borderRadius: 8,
+  },
+  bodyPressablePressed: {
+    opacity: 0.7,
+  },
   bodyText: {
     fontSize: 15,
     lineHeight: 23,
@@ -420,20 +432,10 @@ const styles = StyleSheet.create({
     borderLeftColor: Palette.borderStrong,
     gap: 4,
   },
-  rawBoxHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   rawBoxLabel: {
     fontSize: 11,
     fontWeight: '700',
     color: Palette.inkMuted,
-  },
-  rawBoxClose: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.brand,
   },
   rawBoxText: {
     fontSize: 13,

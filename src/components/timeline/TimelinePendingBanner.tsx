@@ -9,6 +9,8 @@ export interface TimelinePendingBannerProps {
   hasApiKey: boolean;
   batchOrganizing: boolean;
   batchProgress: { done: number; total: number } | null;
+  activeFilterStatus?: 'pending' | 'failed' | null;
+  onToggleFilter?: (targetStatus: 'pending' | 'failed') => void;
   onOrganizeAll: () => void;
   onOpenSettings: () => void;
 }
@@ -19,42 +21,124 @@ export function TimelinePendingBanner({
   hasApiKey,
   batchOrganizing,
   batchProgress,
+  activeFilterStatus = null,
+  onToggleFilter,
   onOrganizeAll,
   onOpenSettings,
 }: TimelinePendingBannerProps) {
-  const showFailedOnly = pendingCount === 0 && failedCount > 0 && hasApiKey;
-  if (pendingCount <= 0 && !batchOrganizing && !showFailedOnly) {
+  const showFailedOnly = pendingCount === 0 && failedCount > 0;
+  if (pendingCount <= 0 && failedCount <= 0 && !batchOrganizing) {
     return null;
   }
+
+  const targetStatus: 'pending' | 'failed' = showFailedOnly ? 'failed' : 'pending';
+  const isFilterActive = activeFilterStatus === targetStatus;
+  const handleBannerPress =
+    onToggleFilter && !batchOrganizing ? () => onToggleFilter(targetStatus) : undefined;
 
   const progressLabel = batchProgress
     ? `整理中 ${Math.min(batchProgress.done + 1, Math.max(batchProgress.total, 1))}/${batchProgress.total}…`
     : '整理中…';
 
   if (!hasApiKey) {
+    const offlineTitle = showFailedOnly
+      ? `有 ${failedCount} 条记录整理失败 · 配置助手后可重试`
+      : `有 ${pendingCount} 条记录待整理 · 配置助手后可自动归类`;
+
     return (
-      <View style={[styles.banner, styles.bannerOffline]}>
+      <Pressable
+        onPress={handleBannerPress}
+        disabled={!handleBannerPress}
+        accessibilityRole={handleBannerPress ? 'button' : undefined}
+        accessibilityLabel={
+          showFailedOnly
+            ? isFilterActive
+              ? '取消筛选整理失败记录'
+              : '筛选查看整理失败记录'
+            : isFilterActive
+              ? '取消筛选待整理记录'
+              : '筛选查看待整理记录'
+        }
+        style={({ pressed }) => [
+          styles.banner,
+          showFailedOnly ? styles.bannerFailed : styles.bannerOffline,
+          isFilterActive &&
+            (showFailedOnly ? styles.bannerFailedActive : styles.bannerOfflineActive),
+          pressed && handleBannerPress && { opacity: 0.88 },
+        ]}
+      >
         <View style={styles.leftRow}>
-          <View style={[styles.iconWrap, styles.iconWrapOffline]}>
-            <Feather name="clock" size={14} color={Palette.warning} />
+          <View
+            style={[
+              styles.iconWrap,
+              showFailedOnly ? styles.iconWrapFailed : styles.iconWrapOffline,
+            ]}
+          >
+            <Feather
+              name={showFailedOnly ? 'alert-circle' : 'clock'}
+              size={14}
+              color={showFailedOnly ? Palette.danger : Palette.warning}
+            />
           </View>
-          <Text style={styles.offlineText}>
-            有 {pendingCount} 条记录待整理 · 配置助手后可自动归类
-          </Text>
+          <View style={styles.textBlock}>
+            <Text style={[styles.offlineText, showFailedOnly && { color: Palette.danger }]}>
+              {offlineTitle}
+            </Text>
+            {isFilterActive ? (
+              <Text style={styles.subHint}>已筛选 · 轻触显示全部</Text>
+            ) : !showFailedOnly && failedCount > 0 ? (
+              <Text style={styles.subHint}>另有 {failedCount} 条上次整理失败</Text>
+            ) : null}
+          </View>
         </View>
         <Pressable
-          onPress={onOpenSettings}
-          style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.78 }]}
+          onPress={(e) => {
+            e.stopPropagation();
+            onOpenSettings();
+          }}
+          style={({ pressed }) => [
+            styles.settingsBtn,
+            showFailedOnly && styles.settingsBtnFailed,
+            pressed && { opacity: 0.78 },
+          ]}
         >
-          <Text style={styles.settingsBtnText}>去设置</Text>
-          <Feather name="chevron-right" size={13} color={Palette.warning} />
+          <Text style={[styles.settingsBtnText, showFailedOnly && { color: Palette.danger }]}>
+            去设置
+          </Text>
+          <Feather
+            name="chevron-right"
+            size={13}
+            color={showFailedOnly ? Palette.danger : Palette.warning}
+          />
         </Pressable>
-      </View>
+      </Pressable>
     );
   }
 
   return (
-    <View style={[styles.banner, showFailedOnly && !batchOrganizing ? styles.bannerFailed : styles.bannerReady]}>
+    <Pressable
+      onPress={handleBannerPress}
+      disabled={!handleBannerPress}
+      accessibilityRole={handleBannerPress ? 'button' : undefined}
+      accessibilityLabel={
+        showFailedOnly
+          ? isFilterActive
+            ? '取消筛选整理失败记录'
+            : '筛选查看整理失败记录'
+          : isFilterActive
+            ? '取消筛选待整理记录'
+            : '筛选查看待整理记录'
+      }
+      style={({ pressed }) => [
+        styles.banner,
+        showFailedOnly && !batchOrganizing ? styles.bannerFailed : styles.bannerReady,
+        isFilterActive &&
+          (showFailedOnly && !batchOrganizing
+            ? styles.bannerFailedActive
+            : styles.bannerReadyActive),
+        pressed && handleBannerPress && { opacity: 0.88 },
+      ]}
+    >
       <View style={styles.leftRow}>
         <View
           style={[
@@ -85,7 +169,13 @@ export function TimelinePendingBanner({
                 ? `有 ${failedCount} 条记录整理失败`
                 : `有 ${pendingCount} 条记录待智能整理`}
           </Text>
-          {!batchOrganizing && !showFailedOnly && failedCount > 0 ? (
+          {!batchOrganizing && isFilterActive ? (
+            <Text style={styles.subHint}>
+              {!showFailedOnly && failedCount > 0
+                ? `另有 ${failedCount} 条失败 · 已筛选，轻触显示全部`
+                : '已筛选 · 轻触显示全部'}
+            </Text>
+          ) : !batchOrganizing && !showFailedOnly && failedCount > 0 ? (
             <Text style={styles.subHint}>另有 {failedCount} 条上次失败，将一并重试</Text>
           ) : null}
         </View>
@@ -93,7 +183,10 @@ export function TimelinePendingBanner({
 
       <Pressable
         disabled={batchOrganizing}
-        onPress={onOrganizeAll}
+        onPress={(e) => {
+          e.stopPropagation();
+          onOrganizeAll();
+        }}
         style={({ pressed }) => [
           styles.organizeBtn,
           showFailedOnly && !batchOrganizing && styles.organizeBtnFailed,
@@ -112,7 +205,7 @@ export function TimelinePendingBanner({
               : '✨ 一键智能整理'}
         </Text>
       </Pressable>
-    </View>
+    </Pressable>
   );
 }
 
@@ -131,13 +224,22 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.brandSoft,
     borderColor: '#CBE6E0',
   },
+  bannerReadyActive: {
+    borderColor: Palette.brand,
+  },
   bannerOffline: {
     backgroundColor: '#FFFBEB',
     borderColor: '#FDE68A',
   },
+  bannerOfflineActive: {
+    borderColor: Palette.warning,
+  },
   bannerFailed: {
     backgroundColor: '#FFF5F6',
     borderColor: '#FECDD3',
+  },
+  bannerFailedActive: {
+    borderColor: Palette.danger,
   },
   leftRow: {
     flex: 1,
@@ -180,7 +282,6 @@ const styles = StyleSheet.create({
     color: Palette.inkSecondary,
   },
   offlineText: {
-    flex: 1,
     fontSize: 12,
     fontWeight: '600',
     color: Palette.warning,
@@ -218,6 +319,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#F5D08A',
     flexShrink: 0,
+  },
+  settingsBtnFailed: {
+    borderColor: '#FDA4AF',
   },
   settingsBtnText: {
     fontSize: 12,

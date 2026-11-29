@@ -15,10 +15,23 @@ import {
   formatLocalDateOffset,
 } from '@/engine/date';
 
+export interface InlineDatePreset {
+  label: string;
+  offsetDays: number;
+}
+
+const DEFAULT_PRESETS: readonly InlineDatePreset[] = [
+  { label: '今天', offsetDays: 0 },
+  { label: '昨天', offsetDays: -1 },
+  { label: '+30天', offsetDays: 30 },
+  { label: '+1年', offsetDays: 365 },
+];
+
 interface InlineDatePickerProps {
   value: string;
   onChange: (nextDate: string) => void;
   accentColor?: string;
+  presets?: ReadonlyArray<InlineDatePreset>;
 }
 
 function parseIsoDate(raw: string): { year: number; month: number } | null {
@@ -34,7 +47,9 @@ export function InlineDatePicker({
   value,
   onChange,
   accentColor = Palette.brand,
+  presets,
 }: InlineDatePickerProps) {
+  const quickPresets = presets ?? DEFAULT_PRESETS;
   const todayStr = formatLocalDate();
   const [calendarOpen, setCalendarOpen] = useState(false);
 
@@ -96,39 +111,36 @@ export function InlineDatePicker({
         </Pressable>
       </View>
 
-      <View style={styles.quickChipsRow}>
-        {[
-          { label: '今天', offset: 0 },
-          { label: '昨天', offset: -1 },
-          { label: '+30天', offset: 30 },
-          { label: '+1年', offset: 365 },
-        ].map((q) => {
-          const target = formatLocalDateOffset(q.offset);
-          const active = value === target;
-          return (
-            <Pressable
-              key={q.label}
-              onPress={() => {
-                onChange(target);
-                const p = parseIsoDate(target);
-                if (p) {
-                  setViewYear(p.year);
-                  setViewMonth(p.month);
-                }
-              }}
-              style={({ pressed }) => [
-                styles.quickChip,
-                active && { backgroundColor: accentColor },
-                pressed && { opacity: 0.75 },
-              ]}
-            >
-              <Text style={[styles.quickChipText, active && { color: Palette.inkInverse }]}>
-                {q.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {quickPresets.length > 0 ? (
+        <View style={styles.quickChipsRow}>
+          {quickPresets.map((q) => {
+            const target = formatLocalDateOffset(q.offsetDays);
+            const active = value === target;
+            return (
+              <Pressable
+                key={`${q.label}-${q.offsetDays}`}
+                onPress={() => {
+                  onChange(target);
+                  const p = parseIsoDate(target);
+                  if (p) {
+                    setViewYear(p.year);
+                    setViewMonth(p.month);
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  active && { backgroundColor: accentColor },
+                  pressed && { opacity: 0.75 },
+                ]}
+              >
+                <Text style={[styles.quickChipText, active && { color: Palette.inkInverse }]}>
+                  {q.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {calendarOpen ? (
         <View style={styles.calBox}>

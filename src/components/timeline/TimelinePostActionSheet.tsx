@@ -5,16 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Palette } from '@/constants/design-tokens';
 import type { TimelinePostRecord } from '@/db/models';
-import { getTimelinePostPreview, hasDistinctRawInput } from './timeline-utils';
+import { getTimelinePostPreview } from './timeline-utils';
 
 export interface TimelinePostActionSheetProps {
   post: TimelinePostRecord | null;
   isOrganizing: boolean;
   hasApiKey: boolean;
-  rawInputExpanded: boolean;
   onClose: () => void;
   onEdit: (post: TimelinePostRecord) => void;
-  onToggleRawInput: (postId: string) => void;
   onReorganize: (postId: string) => void;
   onDelete: (post: TimelinePostRecord) => void;
 }
@@ -23,10 +21,8 @@ export function TimelinePostActionSheet({
   post,
   isOrganizing,
   hasApiKey,
-  rawInputExpanded,
   onClose,
   onEdit,
-  onToggleRawInput,
   onReorganize,
   onDelete,
 }: TimelinePostActionSheetProps) {
@@ -38,14 +34,16 @@ export function TimelinePostActionSheet({
   }
 
   const activePost = post ?? cachedPost;
-  const distinctRaw = activePost ? hasDistinctRawInput(activePost) : false;
   const preview = activePost ? getTimelinePostPreview(activePost, 30) : '';
+  const canReorganize = Boolean(
+    activePost && hasApiKey && activePost.source !== 'topic_sync'
+  );
 
   return (
     <BottomSheetModal
       visible={Boolean(post)}
       onClose={onClose}
-      maxHeight="70%"
+      maxHeight="60%"
       maxWidth={560}
       header={
         <View style={styles.header}>
@@ -68,7 +66,7 @@ export function TimelinePostActionSheet({
       }
     >
       {activePost ? (
-        <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+        <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}>
           <Pressable
             onPress={() => {
               onClose();
@@ -77,37 +75,13 @@ export function TimelinePostActionSheet({
             style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
           >
             <View style={[styles.iconCircle, { backgroundColor: Palette.brandSoft }]}>
-              <Feather name="edit-2" size={16} color={Palette.brand} />
+              <Feather name="edit-2" size={15} color={Palette.brand} />
             </View>
-            <View style={styles.actionTexts}>
-              <Text style={styles.actionTitle}>编辑文字与日期</Text>
-              <Text style={styles.actionSub}>修改正文、调整日期或管理关联的专题条目</Text>
-            </View>
+            <Text style={styles.actionTitle}>编辑动态</Text>
             <Feather name="chevron-right" size={16} color={Palette.inkMuted} />
           </Pressable>
 
-          {distinctRaw ? (
-            <Pressable
-              onPress={() => {
-                onToggleRawInput(activePost.id);
-                onClose();
-              }}
-              style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
-            >
-              <View style={[styles.iconCircle, { backgroundColor: Palette.bgSubtle }]}>
-                <Feather name="file-text" size={16} color={Palette.inkSecondary} />
-              </View>
-              <View style={styles.actionTexts}>
-                <Text style={styles.actionTitle}>
-                  {rawInputExpanded ? '收起原始输入' : '查看原始输入'}
-                </Text>
-                <Text style={styles.actionSub}>在卡片中对比整理前的原始口述或记录文字</Text>
-              </View>
-              <Feather name="chevron-right" size={16} color={Palette.inkMuted} />
-            </Pressable>
-          ) : null}
-
-          {hasApiKey ? (
+          {canReorganize ? (
             <Pressable
               disabled={isOrganizing}
               onPress={() => {
@@ -121,16 +95,11 @@ export function TimelinePostActionSheet({
               ]}
             >
               <View style={[styles.iconCircle, { backgroundColor: Palette.infoSoft }]}>
-                <Feather name="refresh-cw" size={16} color={Palette.info} />
+                <Feather name="refresh-cw" size={15} color={Palette.info} />
               </View>
-              <View style={styles.actionTexts}>
-                <Text style={styles.actionTitle}>
-                  {isOrganizing ? '正在智能归类中…' : '重新智能整理'}
-                </Text>
-                <Text style={styles.actionSub}>
-                  重新分辨并替换此条自动生成的专题条目，保留已有引用
-                </Text>
-              </View>
+              <Text style={styles.actionTitle}>
+                {isOrganizing ? '正在智能整理…' : '重新智能整理'}
+              </Text>
               <Feather name="chevron-right" size={16} color={Palette.inkMuted} />
             </Pressable>
           ) : null}
@@ -145,12 +114,9 @@ export function TimelinePostActionSheet({
             style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
           >
             <View style={[styles.iconCircle, { backgroundColor: Palette.dangerSoft }]}>
-              <Feather name="trash-2" size={16} color={Palette.danger} />
+              <Feather name="trash-2" size={15} color={Palette.danger} />
             </View>
-            <View style={styles.actionTexts}>
-              <Text style={[styles.actionTitle, { color: Palette.danger }]}>删除动态</Text>
-              <Text style={styles.actionSub}>可选是否同步移除自动生成的专题条目</Text>
-            </View>
+            <Text style={[styles.actionTitle, { color: Palette.danger }]}>删除动态</Text>
             <Feather name="chevron-right" size={16} color={Palette.danger} />
           </Pressable>
         </View>
@@ -195,42 +161,33 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingHorizontal: 14,
-    paddingTop: 8,
-    gap: 4,
+    paddingTop: 6,
+    gap: 2,
   },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 10,
-    paddingVertical: 12,
-    borderRadius: 14,
+    paddingVertical: 11,
+    borderRadius: 12,
   },
   actionRowPressed: {
     backgroundColor: Palette.bgCanvas,
   },
   iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  actionTexts: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
   actionTitle: {
+    flex: 1,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: Palette.inkPrimary,
-  },
-  actionSub: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-    lineHeight: 17,
   },
   divider: {
     height: 1,

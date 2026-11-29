@@ -1,8 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Palette } from '@/constants/design-tokens';
 import type { OrganizeNotice } from '@/context/omni-context';
+
+const AUTO_DISMISS_MS = 5000;
 
 export interface TimelineOrganizeToastProps {
   notice: OrganizeNotice | null;
@@ -15,6 +17,24 @@ export function TimelineOrganizeToast({
   onUndo,
   onDismiss,
 }: TimelineOrganizeToastProps) {
+  const onDismissRef = useRef(onDismiss);
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
+
+  const noticeId = notice?.id ?? null;
+  const noticeTone = notice?.tone ?? null;
+
+  useEffect(() => {
+    if (!noticeId || noticeTone === 'error') return;
+    const timer = setTimeout(() => {
+      onDismissRef.current();
+    }, AUTO_DISMISS_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [noticeId, noticeTone]);
+
   if (!notice) return null;
 
   const isSuccess = notice.tone === 'success';

@@ -28,7 +28,6 @@ import { ImagePreviewModal } from '@/components/ui/ImagePreviewModal';
 import { Palette, ToneMap } from '@/constants/design-tokens';
 import { useRepository, useTimelineOrganizer } from '@/context/omni-context';
 import type { LibraryRecord, TimelinePostRecord, TimelinePostStatus } from '@/db/models';
-import { formatLocalDate } from '@/engine/date';
 import { useSafeNavigation } from '@/utils/navigation';
 
 export default function DailyTimelineScreen() {
@@ -78,19 +77,13 @@ export default function DailyTimelineScreen() {
 
   const summaryStats = useMemo(() => {
     if (!repo || revision < 0) {
-      return { today: 0, total: 0, pending: 0, failed: 0 };
+      return { totalCount: 0, todayCount: 0, pendingCount: 0, failedCount: 0 };
     }
-    const allPosts = repo.listTimelinePosts({ limit: 1000 });
-    const todayStr = formatLocalDate();
-    let today = 0;
-    let failed = 0;
-    for (const p of allPosts) {
-      if (p.occurredDate === todayStr) today += 1;
-      if (p.status === 'failed') failed += 1;
-    }
-    const pending = repo.countPendingTimelinePosts();
-    return { today, total: allPosts.length, pending, failed };
+    return repo.getTimelineSummaryStats();
   }, [repo, revision]);
+
+  const showPendingBanner =
+    summaryStats.pendingCount > 0 || summaryStats.failedCount > 0 || batchOrganizing;
 
   const posts = useMemo(() => {
     if (!repo || revision < 0) return [];
@@ -124,10 +117,7 @@ export default function DailyTimelineScreen() {
     return repo.getTimelinePostById(deletingPostId);
   }, [repo, deletingPostId, revision]);
 
-  const headerSubtitle =
-    summaryStats.pending > 0
-      ? `今日 ${summaryStats.today} 条 · 还有 ${summaryStats.pending} 条待整理`
-      : `今日 ${summaryStats.today} 条 · 共 ${summaryStats.total} 条日常记录`;
+  const headerSubtitle = `今日 ${summaryStats.todayCount} 条 · 共 ${summaryStats.totalCount} 条日常记录`;
 
   const handleToggleSearch = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -177,7 +167,12 @@ export default function DailyTimelineScreen() {
         setSearchQuery('');
         setSearchOpen(false);
       }
-      if (hasApiKey && selectedStatus === 'pending') {
+      if (
+        selectedStatus === 'failed' ||
+        selectedStatus === 'organized' ||
+        selectedStatus === 'processing' ||
+        (hasApiKey && selectedStatus === 'pending')
+      ) {
         setSelectedStatus(null);
       }
 
@@ -229,7 +224,10 @@ export default function DailyTimelineScreen() {
   );
 
   const handleSaveEdit = useCallback(
-    (postId: string, patch: { narrative: string; occurredDate: string }) => {
+    (
+      postId: string,
+      patch: { narrative: string; occurredDate: string; images: string[] }
+    ) => {
       if (!repo) return;
       const existing = repo.getTimelinePostById(postId);
       const shouldSyncRaw =
@@ -243,8 +241,13 @@ export default function DailyTimelineScreen() {
               narrative: patch.narrative,
               rawInput: patch.narrative,
               occurredDate: patch.occurredDate,
+              images: patch.images,
             }
-          : patch
+          : {
+              narrative: patch.narrative,
+              occurredDate: patch.occurredDate,
+              images: patch.images,
+            }
       );
     },
     [repo]
@@ -278,9 +281,24 @@ export default function DailyTimelineScreen() {
     [nav]
   );
 
+  const handleOpenEdit = useCallback((post: TimelinePostRecord) => {
+    setEditingPostId(post.id);
+  }, []);
+
   const handleOpenActionMenu = useCallback((post: TimelinePostRecord) => {
     setActionSheetPostId(post.id);
   }, []);
+
+  const handleToggleBannerFilter = useCallback((targetStatus: 'pending' | 'failed') => {
+    setSelectedLibrarySlug(null);
+    setSelectedStatus((prev) => (prev === targetStatus ? null : targetStatus));
+  }, []);
+
+  const handleComposerInteract = useCallback(() => {
+    if (lastOrganizeNotice) {
+      dismissOrganizeNotice();
+    }
+  }, [lastOrganizeNotice, dismissOrganizeNotice]);
 
   const handleSelectManualLibrary = useCallback((lib: LibraryRecord) => {
     setManualEntryLibrary(lib);
@@ -301,7 +319,7 @@ export default function DailyTimelineScreen() {
         subtitle={headerSubtitle}
         right={
           <>
-            {!hasApiKey ? (
+            {!hasApiKey && !showPendingBanner ? (
               <Pressable
                 onPress={handleOpenSettings}
                 style={({ pressed }) => [
@@ -387,7 +405,7 @@ export default function DailyTimelineScreen() {
             </Text>
           </Pressable>
 
-          {summaryStats.pending > 0 || selectedStatus === 'pending' ? (
+          {summaryStats.pendingCount > 0 || selectedStatus === 'pending' ? (
             <Pressable
               onPress={() => {
                 setSelectedLibrarySlug(null);
@@ -412,7 +430,37 @@ export default function DailyTimelineScreen() {
                   selectedStatus === 'pending' && { color: Palette.inkInverse },
                 ]}
               >
-                待整理 ({summaryStats.pending})
+                待整理 ({summaryStats.pendingCount})
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {summaryStats.failedCount > 0 || selectedStatus === 'failed' ? (
+            <Pressable
+              onPress={() => {
+                setSelectedLibrarySlug(null);
+                setSelectedStatus((prev) => (prev === 'failed' ? null : 'failed'));
+              }}
+              style={({ pressed }) => [
+                styles.filterChip,
+                styles.failedFilterChip,
+                selectedStatus === 'failed' && styles.failedFilterChipActive,
+                pressed && { opacity: 0.78 },
+              ]}
+            >
+              <View
+                style={[
+                  styles.failedFilterDot,
+                  selectedStatus === 'failed' && { backgroundColor: Palette.inkInverse },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.failedFilterText,
+                  selectedStatus === 'failed' && { color: Palette.inkInverse },
+                ]}
+              >
+                整理失败 ({summaryStats.failedCount})
               </Text>
             </Pressable>
           ) : null}
@@ -466,11 +514,15 @@ export default function DailyTimelineScreen() {
         ) : null}
 
         <TimelinePendingBanner
-          pendingCount={summaryStats.pending}
-          failedCount={summaryStats.failed}
+          pendingCount={summaryStats.pendingCount}
+          failedCount={summaryStats.failedCount}
           hasApiKey={hasApiKey}
           batchOrganizing={batchOrganizing}
           batchProgress={batchProgress}
+          activeFilterStatus={
+            selectedStatus === 'pending' || selectedStatus === 'failed' ? selectedStatus : null
+          }
+          onToggleFilter={handleToggleBannerFilter}
           onOrganizeAll={handleOrganizeAllPending}
           onOpenSettings={handleOpenSettings}
         />
@@ -526,6 +578,7 @@ export default function DailyTimelineScreen() {
                     onToggleRawInput={handleToggleRawInput}
                     onOrganizeNow={handleOrganizeNow}
                     onOpenSettings={handleOpenSettings}
+                    onEdit={handleOpenEdit}
                     onOpenActionMenu={handleOpenActionMenu}
                     onOpenEntry={handleOpenEntry}
                     onPreviewImage={handlePreviewImage}
@@ -551,6 +604,7 @@ export default function DailyTimelineScreen() {
         onSubmitPost={handleSubmitQuickPost}
         onSelectManualLibrary={handleSelectManualLibrary}
         onPreviewImage={handlePreviewImage}
+        onComposerInteract={handleComposerInteract}
       />
 
       {/* 动态操作菜单 */}
@@ -558,15 +612,13 @@ export default function DailyTimelineScreen() {
         post={actionSheetPost}
         isOrganizing={actionSheetPost ? organizingPostIds.has(actionSheetPost.id) : false}
         hasApiKey={hasApiKey}
-        rawInputExpanded={actionSheetPost ? expandedRawPostIds.has(actionSheetPost.id) : false}
         onClose={() => setActionSheetPostId(null)}
-        onEdit={(p) => setEditingPostId(p.id)}
-        onToggleRawInput={handleToggleRawInput}
+        onEdit={handleOpenEdit}
         onReorganize={handleReorganize}
         onDelete={(p) => setDeletingPostId(p.id)}
       />
 
-      {/* 编辑文字与日期弹窗 */}
+      {/* 编辑正文、图片与日期弹窗 */}
       <TimelineEditModal
         post={editingPost}
         onClose={() => setEditingPostId(null)}
@@ -588,7 +640,7 @@ export default function DailyTimelineScreen() {
         onClose={() => setPreviewImage(null)}
       />
 
-      {/* 手动分类录入表单（保存后自动同步回日常时间线） */}
+      {/* 手动分类录入表单 */}
       {manualEntryLibrary ? (
         <DynamicEntryFormModal
           visible={manualModalVisible}
@@ -721,6 +773,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: Palette.warning,
+  },
+  failedFilterChip: {
+    backgroundColor: '#FFF5F6',
+    borderColor: '#FECDD3',
+  },
+  failedFilterChipActive: {
+    backgroundColor: Palette.danger,
+    borderColor: Palette.danger,
+  },
+  failedFilterDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Palette.danger,
+  },
+  failedFilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.danger,
   },
   scroll: {
     flex: 1,

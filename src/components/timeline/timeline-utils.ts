@@ -16,7 +16,7 @@ export interface TimelineDayGroup {
  * - 昨天：昨天 · MM月DD日
  * - 其它：YYYY年MM月DD日 周X
  */
-export function formatTimelineDayHeading(dateStr: string, now: Date = new Date()): string {
+function formatTimelineDayHeading(dateStr: string, now: Date = new Date()): string {
   const trimmed = dateStr.trim();
   const match = ISO_DATE_RE.exec(trimmed);
   if (!match) {

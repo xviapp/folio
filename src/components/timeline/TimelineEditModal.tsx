@@ -1,6 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
-import React, { useState } from 'react';
+import { Image } from 'expo-image';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,17 +13,31 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { InlineDatePicker } from '@/components/ui/InlineDatePicker';
+import { InlineDatePicker, type InlineDatePreset } from '@/components/ui/InlineDatePicker';
 import { Palette, ToneMap } from '@/constants/design-tokens';
 import type { TimelinePostRecord } from '@/db/models';
+import {
+  pickImageAsset,
+  resolveImageUri,
+  savePickedImageToStorage,
+} from '@/engine/image-storage';
 import { hasDistinctRawInput } from './timeline-utils';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_POST_IMAGES = 6;
+const DAILY_DATE_PRESETS: readonly InlineDatePreset[] = [
+  { label: '今天', offsetDays: 0 },
+  { label: '昨天', offsetDays: -1 },
+  { label: '前天', offsetDays: -2 },
+];
 
 export interface TimelineEditModalProps {
   post: TimelinePostRecord | null;
   onClose: () => void;
-  onSave: (postId: string, patch: { narrative: string; occurredDate: string }) => void;
+  onSave: (
+    postId: string,
+    patch: { narrative: string; occurredDate: string; images: string[] }
+  ) => void;
   onUnlinkEntry: (postId: string, entryId: string) => void;
 }
 
@@ -76,22 +93,66 @@ function TimelineEditBody({
 }: {
   post: TimelinePostRecord;
   onClose: () => void;
-  onSave: (postId: string, patch: { narrative: string; occurredDate: string }) => void;
+  onSave: (
+    postId: string,
+    patch: { narrative: string; occurredDate: string; images: string[] }
+  ) => void;
   onUnlinkEntry: (postId: string, entryId: string) => void;
 }) {
   const insets = useSafeAreaInsets();
   const [narrative, setNarrative] = useState(() => post.narrative || post.rawInput);
   const [occurredDate, setOccurredDate] = useState(() => post.occurredDate);
+  const [images, setImages] = useState<string[]>(() => [...post.images]);
+  const [pickingImage, setPickingImage] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const distinctRaw = hasDistinctRawInput(post);
+
+  const handleAddImage = async (fromCamera: boolean) => {
+    if (pickingImage) return;
+    if (images.length >= MAX_POST_IMAGES) {
+      setErrorMsg(`单条日常最多附带 ${MAX_POST_IMAGES} 张图片`);
+      return;
+    }
+    try {
+      setErrorMsg(null);
+      setPickingImage(true);
+      const asset = await pickImageAsset(fromCamera, '需要相机权限才能直接拍照');
+      if (!mountedRef.current) return;
+      if (asset) {
+        const storedPath = await savePickedImageToStorage(asset);
+        if (!mountedRef.current) return;
+        setImages((prev) => [...prev, storedPath]);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPickingImage(false);
+      }
+    }
+  };
+
+  const handleRemoveImage = (index: number) => {
+    setImages((prev) => prev.filter((_, idx) => idx !== index));
+    if (errorMsg) setErrorMsg(null);
+  };
 
   const handleSave = () => {
     const trimmedNarrative = narrative.trim();
     const trimmedDate = occurredDate.trim();
 
-    if (!trimmedNarrative && post.images.length === 0) {
-      setErrorMsg('请输入日常文字内容');
+    if (!trimmedNarrative && images.length === 0) {
+      setErrorMsg('请输入日常文字内容或添加至少一张照片');
       return;
     }
     if (!ISO_DATE_RE.test(trimmedDate)) {
@@ -103,6 +164,7 @@ function TimelineEditBody({
     onSave(post.id, {
       narrative: trimmedNarrative || '图片记录',
       occurredDate: trimmedDate,
+      images,
     });
     onClose();
   };
@@ -131,9 +193,86 @@ function TimelineEditBody({
         </View>
 
         <View style={styles.fieldGroup}>
+          <View style={styles.imagesHeaderRow}>
+            <Text style={styles.label}>
+              图片{images.length > 0 ? ` (${images.length}/${MAX_POST_IMAGES})` : ''}
+            </Text>
+            {Platform.OS !== 'web' && images.length < MAX_POST_IMAGES ? (
+              <Pressable
+                disabled={pickingImage}
+                onPress={() => void handleAddImage(true)}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.cameraChip,
+                  pickingImage && { opacity: 0.45 },
+                  pressed && { opacity: 0.72 },
+                ]}
+              >
+                <Feather name="camera" size={12} color={Palette.brand} />
+                <Text style={styles.cameraChipText}>拍照</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.imagesStrip}
+          >
+            {images.map((storedImg, idx) => {
+              const uri = resolveImageUri(storedImg);
+              if (!uri) return null;
+              return (
+                <View key={`${storedImg}-${idx}`} style={styles.imageItem}>
+                  <View style={styles.imageThumbWrap}>
+                    <Image source={{ uri }} style={styles.imageThumb} contentFit="cover" />
+                  </View>
+                  <Pressable
+                    onPress={() => handleRemoveImage(idx)}
+                    hitSlop={6}
+                    accessibilityLabel="移除图片"
+                    style={({ pressed }) => [
+                      styles.removeImgBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <Feather name="x" size={11} color={Palette.inkInverse} />
+                  </Pressable>
+                </View>
+              );
+            })}
+
+            {images.length < MAX_POST_IMAGES ? (
+              <Pressable
+                disabled={pickingImage}
+                onPress={() => void handleAddImage(false)}
+                accessibilityRole="button"
+                accessibilityLabel="添加照片"
+                style={({ pressed }) => [
+                  styles.addImageTile,
+                  pickingImage && { opacity: 0.55 },
+                  pressed && !pickingImage && { opacity: 0.76 },
+                ]}
+              >
+                {pickingImage ? (
+                  <ActivityIndicator size="small" color={Palette.brand} />
+                ) : (
+                  <>
+                    <Feather name="plus" size={18} color={Palette.brand} />
+                    <Text style={styles.addImageText}>添加照片</Text>
+                  </>
+                )}
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </View>
+
+        <View style={styles.fieldGroup}>
           <Text style={styles.label}>发生日期</Text>
           <InlineDatePicker
             value={occurredDate}
+            presets={DAILY_DATE_PRESETS}
             onChange={(next) => {
               setOccurredDate(next);
               if (errorMsg) setErrorMsg(null);
@@ -207,8 +346,13 @@ function TimelineEditBody({
           <Text style={styles.cancelBtnText}>取消</Text>
         </Pressable>
         <Pressable
+          disabled={pickingImage}
           onPress={handleSave}
-          style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [
+            styles.saveBtn,
+            pickingImage && { opacity: 0.55 },
+            pressed && !pickingImage && { opacity: 0.85 },
+          ]}
         >
           <Text style={styles.saveBtnText}>保存修改</Text>
         </Pressable>
@@ -269,6 +413,77 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     color: Palette.inkPrimary,
+  },
+  imagesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cameraChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: Palette.brandSoft,
+  },
+  cameraChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.brand,
+  },
+  imagesStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 6,
+    paddingRight: 6,
+  },
+  imageItem: {
+    position: 'relative',
+  },
+  imageThumbWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: Palette.bgSubtle,
+    borderWidth: 1,
+    borderColor: Palette.borderHairline,
+  },
+  imageThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  removeImgBtn: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 21,
+    height: 21,
+    borderRadius: 11,
+    backgroundColor: 'rgba(24, 26, 25, 0.84)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addImageTile: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    borderWidth: 1.2,
+    borderStyle: 'dashed',
+    borderColor: '#99D5C9',
+    backgroundColor: Palette.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  addImageText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.brand,
   },
   rawCard: {
     backgroundColor: Palette.bgCanvas,
