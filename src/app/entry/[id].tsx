@@ -15,8 +15,9 @@ import { EntryTimelineBacklinksCard } from '@/components/entry-detail/EntryTimel
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ImagePreviewModal } from '@/components/ui/ImagePreviewModal';
 import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
-import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useRepository } from '@/context/omni-context';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { readAtRevision, useRepository } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type {
   BacklinkGroupSection,
   ChildLibrarySection,
@@ -42,6 +43,8 @@ export default function EntryDetailScreen() {
   const nav = useSafeNavigation();
   const insets = useSafeAreaInsets();
   const { repo, revision } = useRepository();
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const entryIdStr = id ? String(id) : '';
   const requestedTab = tab ? String(tab) : '';
@@ -68,25 +71,49 @@ export default function EntryDetailScreen() {
   const [clearDraftTokens, setClearDraftTokens] = useState<Record<string, number>>({});
 
   const hydratedBundle = useMemo(
-    () => (!repo || revision < 0 || !entryIdStr ? null : repo.getHydratedEntryById(entryIdStr)),
+    () =>
+      entryIdStr
+        ? readAtRevision(repo, revision, (r) => r.getHydratedEntryById(entryIdStr), null)
+        : null,
     [repo, revision, entryIdStr]
   );
 
-  const childSections: ChildLibrarySection[] = useMemo(() => {
-    if (!repo || revision < 0 || !hydratedBundle) return [];
-    return repo.listChildSectionsForEntry(hydratedBundle.entry.id, hydratedBundle.library.slug);
-  }, [repo, revision, hydratedBundle]);
+  const childSections: ChildLibrarySection[] = useMemo(
+    () =>
+      hydratedBundle
+        ? readAtRevision(
+            repo,
+            revision,
+            (r) => r.listChildSectionsForEntry(hydratedBundle.entry.id, hydratedBundle.library.slug),
+            []
+          )
+        : [],
+    [repo, revision, hydratedBundle]
+  );
 
   const backlinkGroups: BacklinkGroupSection[] = useMemo(() => {
-    if (!repo || revision < 0 || !hydratedBundle) return [];
+    if (!hydratedBundle) return [];
     const childSlugSet = new Set(childSections.map((s) => s.childLibrary.slug));
-    return repo.listBacklinkGroupsForEntry(hydratedBundle.entry.id, childSlugSet);
+    return readAtRevision(
+      repo,
+      revision,
+      (r) => r.listBacklinkGroupsForEntry(hydratedBundle.entry.id, childSlugSet),
+      []
+    );
   }, [repo, revision, hydratedBundle, childSections]);
 
-  const timelinePosts: TimelinePostRecord[] = useMemo(() => {
-    if (!repo || revision < 0 || !hydratedBundle) return [];
-    return repo.listTimelinePostsForEntry(hydratedBundle.entry.id);
-  }, [repo, revision, hydratedBundle]);
+  const timelinePosts: TimelinePostRecord[] = useMemo(
+    () =>
+      hydratedBundle
+        ? readAtRevision(
+            repo,
+            revision,
+            (r) => r.listTimelinePostsForEntry(hydratedBundle.entry.id),
+            []
+          )
+        : [],
+    [repo, revision, hydratedBundle]
+  );
 
   const totalBacklinkCount = useMemo(
     () => backlinkGroups.reduce((sum, g) => sum + g.entries.length, 0),
@@ -182,7 +209,7 @@ export default function EntryDetailScreen() {
 
   const { entry, library } = hydratedBundle;
 
-  const tone = ToneMap[library.color] ?? ToneMap.teal;
+  const tone = tones[library.color] ?? tones.teal;
   const baseFields = library.fields.filter(
     (f) => f.type !== 'relation' && f.type !== 'rollup' && f.type !== 'formula'
   );
@@ -228,7 +255,12 @@ export default function EntryDetailScreen() {
           currentEntryId={entry.id}
           posts={timelinePosts}
           onOpenEntry={(targetId) => nav.push(`/entry/${targetId}`)}
-          onOpenTimeline={() => nav.navigate('/(tabs)' as Href)}
+          onOpenTimeline={(post) =>
+            nav.navigate({
+              pathname: '/(tabs)',
+              params: { date: post.occurredDate, postId: post.id, t: String(Date.now()) },
+            } as unknown as Href)
+          }
         />
       ) : null}
     </>
@@ -244,7 +276,7 @@ export default function EntryDetailScreen() {
             style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedScale]}
             accessibilityLabel="返回"
           >
-            <Feather name="arrow-left" size={19} color={Palette.inkPrimary} />
+            <Feather name="arrow-left" size={19} color={colors.inkPrimary} />
           </Pressable>
 
           <Pressable
@@ -266,7 +298,7 @@ export default function EntryDetailScreen() {
             onPress={() => setEditOpen(true)}
             style={({ pressed }) => [styles.editBtn, pressed && styles.pressedScale]}
           >
-            <Feather name="edit-2" size={14} color={Palette.inkPrimary} />
+            <Feather name="edit-2" size={14} color={colors.inkPrimary} />
             <Text style={styles.editBtnText}>编辑</Text>
           </Pressable>
 
@@ -276,7 +308,7 @@ export default function EntryDetailScreen() {
             style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedScale]}
             accessibilityLabel="删除记录"
           >
-            <Feather name="trash-2" size={17} color={Palette.danger} />
+            <Feather name="trash-2" size={17} color={colors.danger} />
           </Pressable>
         </View>
       </View>
@@ -349,13 +381,13 @@ export default function EntryDetailScreen() {
                         <Feather
                           name={t.icon}
                           size={13}
-                          color={active ? Palette.inkInverse : Palette.inkSecondary}
+                          color={active ? colors.inkInverse : colors.inkSecondary}
                         />
                       )}
                       <Text
                         style={[
                           styles.detailTabText,
-                          active && { color: Palette.inkInverse },
+                          active && { color: colors.inkInverse },
                         ]}
                       >
                         {t.label}
@@ -470,139 +502,140 @@ export default function EntryDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  primaryPill: {
-    backgroundColor: Palette.brand,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  primaryPillText: {
-    color: Palette.inkInverse,
-    fontWeight: '700',
-  },
-  topNavOuter: {
-    width: '100%',
-    backgroundColor: Palette.bgSurface,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  topNav: {
-    width: '100%',
-    maxWidth: 820,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  pressedScale: {
-    opacity: 0.78,
-    transform: [{ scale: 0.95 }],
-  },
-  pressedSoft: {
-    opacity: 0.72,
-  },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  libTagBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  libTagText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  editBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Palette.bgSubtle,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  editBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    width: '100%',
-    maxWidth: 820,
-    alignSelf: 'center',
-    padding: 16,
-    gap: 14,
-  },
-  multiTabHeader: {
-    width: '100%',
-    maxWidth: 820,
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-    gap: 10,
-  },
-  pagerPageContent: {
-    width: '100%',
-    maxWidth: 820,
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    gap: 14,
-  },
-  detailTabsScroll: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  detailTabsScrollContent: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-  },
-  detailTabScrollPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-  },
-  detailTabEmoji: {
-    fontSize: 13,
-  },
-  detailTabText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+    },
+    center: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    emptyTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    primaryPill: {
+      backgroundColor: colors.brand,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 12,
+    },
+    primaryPillText: {
+      color: colors.inkInverse,
+      fontWeight: '700',
+    },
+    topNavOuter: {
+      width: '100%',
+      backgroundColor: colors.bgSurface,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    topNav: {
+      width: '100%',
+      maxWidth: 820,
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    pressedScale: {
+      opacity: 0.78,
+      transform: [{ scale: 0.95 }],
+    },
+    pressedSoft: {
+      opacity: 0.72,
+    },
+    iconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    libTagBtn: {
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    libTagText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    editBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.bgSubtle,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 10,
+    },
+    editBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    scroll: {
+      flex: 1,
+    },
+    container: {
+      width: '100%',
+      maxWidth: 820,
+      alignSelf: 'center',
+      padding: 16,
+      gap: 14,
+    },
+    multiTabHeader: {
+      width: '100%',
+      maxWidth: 820,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 8,
+      gap: 10,
+    },
+    pagerPageContent: {
+      width: '100%',
+      maxWidth: 820,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingTop: 6,
+      gap: 14,
+    },
+    detailTabsScroll: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    detailTabsScrollContent: {
+      flexDirection: 'row',
+      padding: 4,
+      gap: 4,
+    },
+    detailTabScrollPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      paddingVertical: 9,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+    },
+    detailTabEmoji: {
+      fontSize: 13,
+    },
+    detailTabText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+  });

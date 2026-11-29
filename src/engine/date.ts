@@ -17,6 +17,49 @@ export function formatLocalDateOffset(offsetDays: number, base: Date = new Date(
   return formatLocalDate(d);
 }
 
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * 将 YYYY-MM-DD 按本地自然日偏移指定天数（正数向后，负数向前）
+ */
+export function shiftLocalDate(isoDate: string, deltaDays: number): string {
+  const match = ISO_DATE_RE.exec(isoDate.trim());
+  if (!match) {
+    return formatLocalDateOffset(deltaDays);
+  }
+  const year = Number(match[1]);
+  const monthIndex0 = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  return formatLocalDate(new Date(year, monthIndex0, day + deltaDays));
+}
+
+/**
+ * 为指定 YYYY-MM-DD 生成本地发生时间戳：
+ * - 若为今天则返回当前时间；
+ * - 若为其他日期则保留当前本地时分秒并落在目标日期，避免列表时间错乱。
+ */
+export function buildOccurredAtForDate(isoDate: string, now: Date = new Date()): number {
+  const trimmed = isoDate.trim();
+  if (!trimmed || trimmed === formatLocalDate(now)) {
+    return now.getTime();
+  }
+  const match = ISO_DATE_RE.exec(trimmed);
+  if (!match) {
+    return now.getTime();
+  }
+  const year = Number(match[1]);
+  const monthIndex0 = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  return new Date(
+    year,
+    monthIndex0,
+    day,
+    now.getHours(),
+    now.getMinutes(),
+    now.getSeconds()
+  ).getTime();
+}
+
 /**
  * 生成指定年月的月历日期格矩阵（前置空白格为 null，其余为 YYYY-MM-DD）
  * @param year 公历年份

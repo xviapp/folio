@@ -3,7 +3,8 @@ import { Image } from 'expo-image';
 import React, { useState } from 'react';
 import { LayoutAnimation, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatFieldDisplay } from '@/components/dynamic-renderer/DynamicViews';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { HydratedEntry } from '@/db/models';
 import { resolveImageUri } from '@/engine/image-storage';
 import type { FieldDef } from '@/schema/field-defs';
@@ -23,6 +24,8 @@ export function EntryDetailInfoCard({
   onPreviewImage,
   onOpenEntry,
 }: EntryDetailInfoCardProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [showEmptyFields, setShowEmptyFields] = useState(false);
 
   const isFieldFilled = (key: string) => {
@@ -59,7 +62,7 @@ export function EntryDetailInfoCard({
                     contentFit="cover"
                   />
                   <View style={styles.imgZoomBadge}>
-                    <Feather name="maximize-2" size={12} color={Palette.inkInverse} />
+                    <Feather name="maximize-2" size={12} color={colors.inkInverse} />
                   </View>
                 </Pressable>
               </View>
@@ -98,7 +101,7 @@ export function EntryDetailInfoCard({
             <Feather
               name={showEmptyFields ? 'chevron-up' : 'chevron-down'}
               size={13}
-              color={Palette.inkMuted}
+              color={colors.inkMuted}
             />
           </Pressable>
         ) : null}
@@ -107,7 +110,7 @@ export function EntryDetailInfoCard({
       {relationFields.length > 0 ? (
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
-            <Feather name="link-2" size={15} color={Palette.brand} />
+            <Feather name="link-2" size={15} color={colors.brand} />
             <Text style={styles.sectionTitle}>关联内容</Text>
           </View>
           {relationFields.map((rf) => {
@@ -132,7 +135,7 @@ export function EntryDetailInfoCard({
                       </Text>
                       <View style={styles.linkRight}>
                         <Text style={styles.linkLibName}>{ref.libraryName}</Text>
-                        <Feather name="chevron-right" size={15} color={Palette.inkMuted} />
+                        <Feather name="chevron-right" size={15} color={colors.inkMuted} />
                       </View>
                     </Pressable>
                   ))
@@ -146,134 +149,135 @@ export function EntryDetailInfoCard({
   );
 }
 
-const styles = StyleSheet.create({
-  sectionCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 12,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  kvRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-    gap: 12,
-  },
-  blockDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-    paddingBottom: 12,
-  },
-  multilineFieldBlock: {
-    gap: 6,
-    paddingVertical: 4,
-  },
-  multilineValText: {
-    fontSize: 14,
-    lineHeight: 22,
-    color: Palette.inkPrimary,
-  },
-  fieldKeyLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  fieldValText: {
-    flex: 1,
-    textAlign: 'right',
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  imageFieldBlock: {
-    gap: 8,
-    paddingVertical: 6,
-  },
-  detailImgPressable: {
-    position: 'relative',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  detailImage: {
-    width: '100%',
-    height: 220,
-    borderRadius: 14,
-    backgroundColor: Palette.bgSubtle,
-  },
-  imgZoomBadge: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(18, 24, 23, 0.56)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyFieldsToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingTop: 10,
-    marginTop: 2,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  emptyFieldsToggleText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  relGroup: {
-    gap: 8,
-  },
-  mutedText: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    lineHeight: 19,
-  },
-  linkCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Palette.bgCanvas,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  linkTitle: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  linkRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  linkLibName: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    fontWeight: '600',
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    sectionCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 12,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    kvRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 9,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+      gap: 12,
+    },
+    blockDivider: {
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+      paddingBottom: 12,
+    },
+    multilineFieldBlock: {
+      gap: 6,
+      paddingVertical: 4,
+    },
+    multilineValText: {
+      fontSize: 14,
+      lineHeight: 22,
+      color: colors.inkPrimary,
+    },
+    fieldKeyLabel: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    fieldValText: {
+      flex: 1,
+      textAlign: 'right',
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    imageFieldBlock: {
+      gap: 8,
+      paddingVertical: 6,
+    },
+    detailImgPressable: {
+      position: 'relative',
+      borderRadius: 12,
+      overflow: 'hidden',
+    },
+    detailImage: {
+      width: '100%',
+      height: 220,
+      borderRadius: 14,
+      backgroundColor: colors.bgSubtle,
+    },
+    imgZoomBadge: {
+      position: 'absolute',
+      right: 10,
+      bottom: 10,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: 'rgba(18, 24, 23, 0.56)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emptyFieldsToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingTop: 10,
+      marginTop: 2,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    emptyFieldsToggleText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    relGroup: {
+      gap: 8,
+    },
+    mutedText: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      lineHeight: 19,
+    },
+    linkCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.bgCanvas,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    linkTitle: {
+      flex: 1,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    linkRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    linkLibName: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      fontWeight: '600',
+    },
+  });

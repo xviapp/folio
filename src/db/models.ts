@@ -122,6 +122,7 @@ export interface TimelinePostRecord {
 }
 
 export interface ListTimelinePostsOptions {
+  occurredDate?: string;
   searchQuery?: string;
   status?: TimelinePostStatus;
   librarySlug?: string;

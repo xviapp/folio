@@ -3,7 +3,8 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 import { Easing, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 
 function TabIconPill({
   name,
@@ -14,6 +15,7 @@ function TabIconPill({
   color: string;
   focused: boolean;
 }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={[styles.iconPill, focused && styles.iconPillActive]}>
       <Feather name={name} size={20} color={color} />
@@ -23,6 +25,8 @@ function TabIconPill({
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const bottomInset = Math.max(insets.bottom, 8);
 
   return (
@@ -31,7 +35,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         lazy: false,
-        sceneStyle: { backgroundColor: Palette.bgCanvas },
+        sceneStyle: { backgroundColor: colors.bgCanvas },
         animation: 'shift',
         transitionSpec: {
           animation: 'timing',
@@ -56,8 +60,8 @@ export default function TabsLayout() {
             ],
           },
         }),
-        tabBarActiveTintColor: Palette.brand,
-        tabBarInactiveTintColor: Palette.inkMuted,
+        tabBarActiveTintColor: isDark ? colors.brandHover : colors.brand,
+        tabBarInactiveTintColor: colors.inkMuted,
         tabBarButton: ({
           children,
           onPress,
@@ -74,7 +78,10 @@ export default function TabsLayout() {
             accessibilityState={accessibilityState}
             accessibilityLabel={accessibilityLabel}
             testID={testID}
-            android_ripple={{ color: 'rgba(13, 107, 99, 0.12)', borderless: false }}
+            android_ripple={{
+              color: isDark ? 'rgba(94, 234, 212, 0.12)' : 'rgba(13, 107, 99, 0.12)',
+              borderless: false,
+            }}
             style={({ pressed }) => [
               style,
               styles.tabBtn,
@@ -85,16 +92,16 @@ export default function TabsLayout() {
           </Pressable>
         ),
         tabBarStyle: {
-          backgroundColor: Palette.bgSurface,
-          borderTopColor: Palette.borderHairline,
+          backgroundColor: colors.bgSurface,
+          borderTopColor: colors.borderHairline,
           borderTopWidth: 1,
           height: 58 + bottomInset,
           paddingBottom: bottomInset,
           paddingTop: 6,
           elevation: 4,
-          shadowColor: '#181A19',
+          shadowColor: '#000000',
           shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.04,
+          shadowOpacity: isDark ? 0.24 : 0.04,
           shadowRadius: 8,
         },
         tabBarLabelStyle: {
@@ -144,23 +151,24 @@ export default function TabsLayout() {
   );
 }
 
-const styles = StyleSheet.create({
-  tabBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabBtnPressed: {
-    transform: [{ scale: 0.94 }],
-  },
-  iconPill: {
-    width: 46,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconPillActive: {
-    backgroundColor: Palette.brandSoft,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    tabBtn: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tabBtnPressed: {
+      transform: [{ scale: 0.94 }],
+    },
+    iconPill: {
+      width: 46,
+      height: 28,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconPillActive: {
+      backgroundColor: colors.brandSoft,
+    },
+  });

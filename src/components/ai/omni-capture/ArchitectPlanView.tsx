@@ -2,8 +2,9 @@ import Feather from '@expo/vector-icons/Feather';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { ArchitectPlan } from '@/ai/schemas';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import { FIELD_TYPE_META } from '@/constants/schema-meta';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { ArchitectLibraryDiff, LibraryRecord } from '@/db/models';
 
 export interface ArchitectPlanViewProps {
@@ -21,6 +22,9 @@ export function ArchitectPlanView({
   existingSlugs,
   libMap,
 }: ArchitectPlanViewProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.resultSection}>
       <Text style={styles.sectionTitle}>方案预览（确认前不会改动数据）</Text>
@@ -31,11 +35,11 @@ export function ArchitectPlanView({
           <Feather
             name="alert-triangle"
             size={15}
-            color={hasDestructiveChanges ? Palette.danger : Palette.warning}
+            color={hasDestructiveChanges ? colors.danger : colors.warning}
           />
           <View style={{ flex: 1, gap: 3 }}>
             <Text
-              style={[styles.diffWarnTitle, hasDestructiveChanges && { color: Palette.danger }]}
+              style={[styles.diffWarnTitle, hasDestructiveChanges && { color: colors.danger }]}
             >
               {hasDestructiveChanges
                 ? '注意：此方案会移除或改动已有字段类型，旧记录中对应值可能无法显示或保存'
@@ -104,14 +108,14 @@ export function ArchitectPlanView({
               <View
                 style={[
                   styles.opBadge,
-                  { backgroundColor: isUpdate ? Palette.infoSoft : Palette.successSoft },
+                  { backgroundColor: isUpdate ? colors.infoSoft : colors.successSoft },
                 ]}
               >
                 <Text
                   style={{
                     fontSize: 11,
                     fontWeight: '700',
-                    color: isUpdate ? Palette.info : Palette.success,
+                    color: isUpdate ? colors.info : colors.success,
                   }}
                 >
                   {isUpdate ? '更新' : '新建'}
@@ -120,7 +124,7 @@ export function ArchitectPlanView({
             </View>
 
             <View style={styles.planViewsRow}>
-              <Feather name="layout" size={12} color={Palette.brand} />
+              <Feather name="layout" size={12} color={colors.brand} />
               <Text style={styles.planViewsLabel}>视图：</Text>
               {previewViews.map((v, vi) => (
                 <View key={`${v.viewType}_${vi}`} style={styles.planViewBadge}>
@@ -151,127 +155,128 @@ export function ArchitectPlanView({
   );
 }
 
-const styles = StyleSheet.create({
-  resultSection: {
-    gap: 10,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  summaryText: {
-    fontSize: 13,
-    color: Palette.inkSecondary,
-    lineHeight: 20,
-  },
-  assistantNote: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.brand,
-  },
-  diffWarnBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: Palette.warningSoft,
-    padding: 12,
-    borderRadius: 12,
-  },
-  diffDangerBanner: {
-    backgroundColor: Palette.dangerSoft,
-  },
-  diffWarnTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.warning,
-    lineHeight: 17,
-  },
-  diffWarnLine: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    lineHeight: 17,
-  },
-  resultCard: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  draftHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  planLibTitleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  draftLibBadge: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  subLibBadge: {
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  subLibBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  opBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  planViewsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  planViewsLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  planViewBadge: {
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  planViewBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  fieldsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  fieldChip: {
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  fieldChipText: {
-    fontSize: 11,
-    color: Palette.inkSecondary,
-    fontWeight: '600',
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    resultSection: {
+      gap: 10,
+    },
+    sectionTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    summaryText: {
+      fontSize: 13,
+      color: colors.inkSecondary,
+      lineHeight: 20,
+    },
+    assistantNote: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.brand,
+    },
+    diffWarnBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      backgroundColor: colors.warningSoft,
+      padding: 12,
+      borderRadius: 12,
+    },
+    diffDangerBanner: {
+      backgroundColor: colors.dangerSoft,
+    },
+    diffWarnTitle: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.warning,
+      lineHeight: 17,
+    },
+    diffWarnLine: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      lineHeight: 17,
+    },
+    resultCard: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 8,
+    },
+    draftHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    planLibTitleRow: {
+      flex: 1,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+    },
+    draftLibBadge: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    subLibBadge: {
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+    },
+    subLibBadgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    opBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
+    planViewsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+    },
+    planViewsLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    planViewBadge: {
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
+    planViewBadgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    fieldsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    fieldChip: {
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+    },
+    fieldChipText: {
+      fontSize: 11,
+      color: colors.inkSecondary,
+      fontWeight: '600',
+    },
+  });

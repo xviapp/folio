@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   LayoutAnimation,
@@ -20,9 +20,10 @@ import { FieldsTab } from '@/components/schema-editor/FieldsTab';
 import { ViewsTab } from '@/components/schema-editor/ViewsTab';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import { VIEW_TYPE_META } from '@/constants/schema-meta';
 import { useOmniModalActions, useRepository } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import { useSwipeablePager } from '@/hooks/useSwipeablePager';
 import type { FieldDef } from '@/schema/field-defs';
@@ -47,10 +48,37 @@ export function SchemaEditorModal({
   onSaved,
   onDeleted,
 }: SchemaEditorModalProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const { openOmniCapture } = useOmniModalActions();
+  const aiHandoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [headerTitle, setHeaderTitle] = useState(
     existingLibrary ? `${existingLibrary.icon} 管理 · ${existingLibrary.name}` : '新建分类'
   );
   const sessionKey = `${existingLibrary?.slug ?? 'new'}::${defaultParentSlug ?? ''}`;
+
+  useEffect(() => {
+    return () => {
+      if (aiHandoffTimerRef.current) {
+        clearTimeout(aiHandoffTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleLaunchAiArchitect = useCallback(
+    (targetSlug: string) => {
+      onClose();
+      if (aiHandoffTimerRef.current) {
+        clearTimeout(aiHandoffTimerRef.current);
+      }
+      // 等待当前 Modal 关闭动画结束后再弹出 AI 定制弹窗，避免 iOS 同帧切换丢失呈现
+      aiHandoffTimerRef.current = setTimeout(() => {
+        aiHandoffTimerRef.current = null;
+        openOmniCapture(targetSlug, 'text', 'settings');
+      }, 220);
+    },
+    [onClose, openOmniCapture]
+  );
 
   return (
     <BottomSheetModal
@@ -69,7 +97,7 @@ export function SchemaEditorModal({
             hitSlop={8}
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }]}
           >
-            <Feather name="x" size={20} color={Palette.inkSecondary} />
+            <Feather name="x" size={20} color={colors.inkSecondary} />
           </Pressable>
         </View>
       }
@@ -81,6 +109,7 @@ export function SchemaEditorModal({
           defaultParentSlug={defaultParentSlug}
           onCreateSubLibrary={onCreateSubLibrary}
           onHeaderTitleChange={setHeaderTitle}
+          onLaunchAiArchitect={handleLaunchAiArchitect}
           onClose={onClose}
           onSaved={onSaved}
           onDeleted={onDeleted}
@@ -95,14 +124,17 @@ function SchemaEditorBody({
   defaultParentSlug,
   onCreateSubLibrary,
   onHeaderTitleChange,
+  onLaunchAiArchitect,
   onClose,
   onSaved,
   onDeleted,
 }: Omit<SchemaEditorModalProps, 'visible'> & {
   onHeaderTitleChange: (title: string) => void;
+  onLaunchAiArchitect: (targetSlug: string) => void;
 }) {
+  const { tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { repo, libraries } = useRepository();
-  const { openOmniCapture } = useOmniModalActions();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
 
@@ -283,9 +315,7 @@ function SchemaEditorBody({
 
   const handleOpenAiArchitect = () => {
     if (!existingLibrary) return;
-    const targetSlug = existingLibrary.slug;
-    onClose();
-    openOmniCapture(targetSlug, 'text', 'settings');
+    onLaunchAiArchitect(existingLibrary.slug);
   };
 
   const handleManualSave = () => {
@@ -326,7 +356,7 @@ function SchemaEditorBody({
         .sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled)),
     [libraries, draft.slug]
   );
-  const tone = ToneMap[draft.color] ?? ToneMap.teal;
+  const tone = tones[draft.color] ?? tones.teal;
 
   const editorTabs = useMemo(
     () => [
@@ -441,81 +471,82 @@ function SchemaEditorBody({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  tallSheet: {
-    height: '88%',
-  },
-  tabBarWrap: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-    backgroundColor: Palette.bgSurface,
-  },
-  pager: {
-    flex: 1,
-  },
-  errorBanner: {
-    backgroundColor: Palette.dangerSoft,
-    padding: 12,
-    borderRadius: 12,
-  },
-  errorText: {
-    color: Palette.danger,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  saveBtn: {
-    flex: 2,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Palette.brand,
-    alignItems: 'center',
-  },
-  saveText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    headerTitle: {
+      flex: 1,
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    closeBtn: {
+      padding: 4,
+    },
+    tallSheet: {
+      height: '88%',
+    },
+    tabBarWrap: {
+      paddingHorizontal: 18,
+      paddingTop: 10,
+      paddingBottom: 6,
+      gap: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+      backgroundColor: colors.bgSurface,
+    },
+    pager: {
+      flex: 1,
+    },
+    errorBanner: {
+      backgroundColor: colors.dangerSoft,
+      padding: 12,
+      borderRadius: 12,
+    },
+    errorText: {
+      color: colors.danger,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: 12,
+      paddingHorizontal: 20,
+      paddingVertical: 14,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    cancelBtn: {
+      flex: 1,
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+    },
+    cancelText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    saveBtn: {
+      flex: 2,
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: colors.brand,
+      alignItems: 'center',
+    },
+    saveText: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

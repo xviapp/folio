@@ -20,7 +20,17 @@ export interface OrganizeNotice {
   postId: string;
   text: string;
   snapshotId: string | null;
+  movedToDate?: string | null;
   tone: 'success' | 'info' | 'error';
+}
+
+function formatMovedDateShort(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isFinite(month) || !Number.isFinite(day)) return isoDate;
+  return `${month}月${day}日`;
 }
 
 export interface TimelineOrganizerContextValue {
@@ -227,11 +237,15 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
 
         if (mountedRef.current) {
           if (outcome.ok) {
+            const movedSuffix = outcome.movedToDate
+              ? ` · 已归档至 ${formatMovedDateShort(outcome.movedToDate)}`
+              : '';
             setLastOrganizeNotice({
               id: createId('ntc'),
               postId,
-              text: outcome.assistantNote,
+              text: `${outcome.assistantNote}${movedSuffix}`,
               snapshotId: outcome.snapshotId,
+              movedToDate: outcome.movedToDate,
               tone: 'success',
             });
           } else if (outcome.reason === 'no_api_key') {
@@ -337,14 +351,20 @@ export function OmniProvider({ children }: { children: React.ReactNode }) {
             });
           } else if (result.failed === 0 && result.succeeded > 0) {
             const lastSuccess = successOutcomes[successOutcomes.length - 1];
+            const singleMovedToDate =
+              result.succeeded === 1 ? (lastSuccess?.movedToDate ?? null) : null;
+            const singleMovedSuffix = singleMovedToDate
+              ? ` · 已归档至 ${formatMovedDateShort(singleMovedToDate)}`
+              : '';
             setLastOrganizeNotice({
               id: createId('ntc'),
               postId: lastSuccess?.postId ?? '',
               text:
                 result.succeeded === 1 && lastSuccess
-                  ? lastSuccess.assistantNote
+                  ? `${lastSuccess.assistantNote}${singleMovedSuffix}`
                   : `已完成 ${result.succeeded} 条日常记录整理`,
               snapshotId: result.succeeded === 1 ? (lastSuccess?.snapshotId ?? null) : null,
+              movedToDate: singleMovedToDate,
               tone: 'success',
             });
           } else if (result.succeeded > 0 && result.failed > 0) {
@@ -530,3 +550,21 @@ export function useOmniModalState(): OmniModalStateValue {
 export function useOmniModalActions(): OmniModalActionsValue {
   return useContext(OmniModalActionsContext);
 }
+
+/**
+ * 在指定版本号（revision / widgetRevision）下读取可变 OmniRepository：
+ * OmniRepository 实例引用在会话期内保持稳定，React Compiler 会基于实际参与函数调用的响应式值生成缓存条件；
+ * 将 revision 作为实参传入可确保底层 SQLite 写入递增版本号后，编译器缓存必定同步失效重算。
+ */
+export function readAtRevision<T>(
+  repo: OmniRepository | null,
+  revision: number,
+  reader: (activeRepo: OmniRepository) => T,
+  fallback: T
+): T {
+  if (!repo || revision < 0) {
+    return fallback;
+  }
+  return reader(repo);
+}
+

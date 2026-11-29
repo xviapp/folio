@@ -10,8 +10,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import { ACCENT_TONES, CURATED_EMOJIS } from '@/constants/schema-meta';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import type { AccentTone } from '@/schema/view-dsl';
 
@@ -56,9 +57,11 @@ export function BasicSettingsTab({
   onCreateSubLibrary,
   onDeleteLibrary,
 }: BasicSettingsTabProps) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const tone = ToneMap[color] ?? ToneMap.teal;
+  const tone = tones[color] ?? tones.teal;
 
   return (
     <ScrollView
@@ -80,7 +83,7 @@ export function BasicSettingsTab({
               用自然语言增改字段、视图或统计，应用前可预览变更对比
             </Text>
           </View>
-          <Feather name="chevron-right" size={16} color={Palette.brand} />
+          <Feather name="chevron-right" size={16} color={colors.brand} />
         </Pressable>
       ) : null}
 
@@ -105,7 +108,7 @@ export function BasicSettingsTab({
           value={name}
           onChangeText={onChangeName}
           placeholder="分类名称（如 阅读记录）"
-          placeholderTextColor={Palette.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           style={[styles.input, { flex: 1 }]}
         />
       </View>
@@ -141,7 +144,7 @@ export function BasicSettingsTab({
               onChangeText={onChangeIcon}
               maxLength={2}
               placeholder="输入 Emoji"
-              placeholderTextColor={Palette.inkMuted}
+              placeholderTextColor={colors.inkMuted}
               style={[styles.smallInput, { width: 96, textAlign: 'center' }]}
             />
           </View>
@@ -157,7 +160,7 @@ export function BasicSettingsTab({
               onPress={() => onChangeColor(t)}
               style={[
                 styles.toneCircle,
-                { backgroundColor: ToneMap[t].solid },
+                { backgroundColor: tones[t].solid },
                 active && styles.toneCircleActive,
               ]}
             />
@@ -177,7 +180,7 @@ export function BasicSettingsTab({
           <Switch
             value={autoSyncTimeline}
             onValueChange={onChangeAutoSyncTimeline}
-            trackColor={{ false: Palette.borderStrong, true: tone.solid }}
+            trackColor={{ false: colors.borderStrong, true: tone.solid }}
           />
         </View>
       </View>
@@ -230,7 +233,7 @@ export function BasicSettingsTab({
               <Switch
                 value={showOnHome}
                 onValueChange={onChangeShowOnHome}
-                trackColor={{ false: Palette.borderStrong, true: tone.solid }}
+                trackColor={{ false: colors.borderStrong, true: tone.solid }}
               />
             </View>
           ) : null}
@@ -240,7 +243,7 @@ export function BasicSettingsTab({
               onPress={() => onCreateSubLibrary(existingLibrary.slug)}
               style={styles.spawnSubBtn}
             >
-              <Feather name="corner-down-right" size={14} color={Palette.brand} />
+              <Feather name="corner-down-right" size={14} color={colors.brand} />
               <Text style={styles.spawnSubText}>
                 为「{existingLibrary.name}」新建子分类（如阅读记录 / 跟进流水）
               </Text>
@@ -263,13 +266,13 @@ export function BasicSettingsTab({
                 <Text style={styles.dangerCancelText}>先不删</Text>
               </Pressable>
               <Pressable onPress={onDeleteLibrary} style={styles.dangerConfirmBtn}>
-                <Feather name="trash-2" size={14} color={Palette.inkInverse} />
+                <Feather name="trash-2" size={14} color={colors.inkInverse} />
                 <Text style={styles.dangerConfirmText}>确认删除</Text>
               </Pressable>
             </View>
           ) : (
             <Pressable onPress={() => setConfirmDelete(true)} style={styles.dangerTriggerBtn}>
-              <Feather name="trash-2" size={14} color={Palette.danger} />
+              <Feather name="trash-2" size={14} color={colors.danger} />
               <Text style={styles.dangerTriggerText}>删除此分类</Text>
             </Pressable>
           )}
@@ -279,280 +282,281 @@ export function BasicSettingsTab({
   );
 }
 
-const styles = StyleSheet.create({
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    gap: 12,
-  },
-  aiLaunchBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
-  aiLaunchLeft: {
-    flex: 1,
-    gap: 2,
-  },
-  aiLaunchTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  aiLaunchSub: {
-    fontSize: 11,
-    color: Palette.inkSecondary,
-    lineHeight: 16,
-  },
-  pressedSoft: {
-    opacity: 0.78,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-    marginTop: 2,
-  },
-  rowGap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  input: {
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: Palette.inkPrimary,
-  },
-  smallInput: {
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: Palette.inkPrimary,
-  },
-  emojiTriggerBtn: {
-    width: 52,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emojiTriggerBtnOpen: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: Palette.brand,
-  },
-  emojiTriggerText: {
-    fontSize: 22,
-  },
-  emojiPanel: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-  },
-  emojiGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  emojiCell: {
-    width: '15%',
-    flexGrow: 1,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: Palette.bgSurface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  emojiCellActive: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: Palette.brand,
-  },
-  emojiCellText: {
-    fontSize: 19,
-  },
-  customEmojiRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  subFieldHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  tonesRow: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingVertical: 4,
-  },
-  toneCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-  },
-  toneCircleActive: {
-    borderWidth: 3,
-    borderColor: Palette.inkPrimary,
-  },
-  optionBox: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-  },
-  typeChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  typeChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  typeChipActive: {
-    backgroundColor: Palette.brand,
-    borderColor: Palette.brand,
-  },
-  typeChipText: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    fontWeight: '600',
-  },
-  typeChipTextActive: {
-    color: Palette.inkInverse,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  switchRowDivider: {
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  switchTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  switchDesc: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-    lineHeight: 16,
-  },
-  spawnSubBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  spawnSubText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  dangerBox: {
-    marginTop: 8,
-    backgroundColor: Palette.dangerSoft,
-    borderRadius: 14,
-    padding: 14,
-    gap: 8,
-  },
-  dangerTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.danger,
-  },
-  dangerHint: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    lineHeight: 18,
-  },
-  dangerTriggerBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.danger,
-    paddingVertical: 10,
-    borderRadius: 10,
-    marginTop: 2,
-  },
-  dangerTriggerText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.danger,
-  },
-  dangerActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 2,
-  },
-  dangerCancelBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: Palette.bgSurface,
-  },
-  dangerCancelText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  dangerConfirmBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: Palette.danger,
-  },
-  dangerConfirmText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+      gap: 12,
+    },
+    aiLaunchBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 14,
+    },
+    aiLaunchLeft: {
+      flex: 1,
+      gap: 2,
+    },
+    aiLaunchTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    aiLaunchSub: {
+      fontSize: 11,
+      color: colors.inkSecondary,
+      lineHeight: 16,
+    },
+    pressedSoft: {
+      opacity: 0.78,
+    },
+    sectionTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+      marginTop: 2,
+    },
+    rowGap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    input: {
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 14,
+      color: colors.inkPrimary,
+    },
+    smallInput: {
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      fontSize: 13,
+      color: colors.inkPrimary,
+    },
+    emojiTriggerBtn: {
+      width: 52,
+      height: 44,
+      borderRadius: 12,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emojiTriggerBtnOpen: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brand,
+    },
+    emojiTriggerText: {
+      fontSize: 22,
+    },
+    emojiPanel: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+    },
+    emojiGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    emojiCell: {
+      width: '15%',
+      flexGrow: 1,
+      height: 38,
+      borderRadius: 10,
+      backgroundColor: colors.bgSurface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    emojiCellActive: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brand,
+    },
+    emojiCellText: {
+      fontSize: 19,
+    },
+    customEmojiRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: 6,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    subFieldHint: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    tonesRow: {
+      flexDirection: 'row',
+      gap: 12,
+      paddingVertical: 4,
+    },
+    toneCircle: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+    },
+    toneCircleActive: {
+      borderWidth: 3,
+      borderColor: colors.inkPrimary,
+    },
+    optionBox: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+    },
+    typeChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+    },
+    typeChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    typeChipActive: {
+      backgroundColor: colors.brand,
+      borderColor: colors.brand,
+    },
+    typeChipText: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      fontWeight: '600',
+    },
+    typeChipTextActive: {
+      color: colors.inkInverse,
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    switchRowDivider: {
+      paddingTop: 10,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    switchTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    switchDesc: {
+      fontSize: 11,
+      color: colors.inkMuted,
+      lineHeight: 16,
+    },
+    spawnSubBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    spawnSubText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    dangerBox: {
+      marginTop: 8,
+      backgroundColor: colors.dangerSoft,
+      borderRadius: 14,
+      padding: 14,
+      gap: 8,
+    },
+    dangerTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.danger,
+    },
+    dangerHint: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      lineHeight: 18,
+    },
+    dangerTriggerBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      paddingVertical: 10,
+      borderRadius: 10,
+      marginTop: 2,
+    },
+    dangerTriggerText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.danger,
+    },
+    dangerActionsRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 2,
+    },
+    dangerCancelBtn: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: colors.bgSurface,
+    },
+    dangerCancelText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    dangerConfirmBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: colors.danger,
+    },
+    dangerConfirmText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

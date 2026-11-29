@@ -16,7 +16,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVoiceRecorder } from '@/components/ai/omni-capture/useVoiceRecorder';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import {
   pickImageAsset,
@@ -31,6 +32,8 @@ export type TimelineComposerInitialAction = 'text' | 'voice';
 export interface TimelineComposerModalProps {
   visible: boolean;
   initialAction?: TimelineComposerInitialAction;
+  /** 目标记录日期（非今天时在面板头部展示补记日期提示） */
+  targetDateLabel?: string;
   enabledTopLibraries: LibraryRecord[];
   hasApiKey: boolean;
   onClose: () => void;
@@ -42,6 +45,7 @@ export interface TimelineComposerModalProps {
 export function TimelineComposerModal({
   visible,
   initialAction = 'text',
+  targetDateLabel,
   enabledTopLibraries,
   hasApiKey,
   onClose,
@@ -49,6 +53,8 @@ export function TimelineComposerModal({
   onSelectManualLibrary,
   onHasDraftChange,
 }: TimelineComposerModalProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   // 草稿状态保留在弹窗外层，误触关闭后再次打开不丢内容，发送后立即清空
   const [text, setText] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
@@ -87,8 +93,13 @@ export function TimelineComposerModal({
       header={
         <View style={styles.header}>
           <View style={styles.headerTitleRow}>
-            <Feather name="feather" size={17} color={Palette.brand} />
+            <Feather name="feather" size={17} color={colors.brand} />
             <Text style={styles.headerTitle}>记一条日常</Text>
+            {targetDateLabel ? (
+              <View style={styles.targetDateBadge}>
+                <Text style={styles.targetDateText}>补记 · {targetDateLabel}</Text>
+              </View>
+            ) : null}
           </View>
           <Pressable
             onPress={handleClose}
@@ -96,7 +107,7 @@ export function TimelineComposerModal({
             accessibilityLabel="关闭记录弹窗"
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }]}
           >
-            <Feather name="x" size={20} color={Palette.inkSecondary} />
+            <Feather name="x" size={20} color={colors.inkSecondary} />
           </Pressable>
         </View>
       }
@@ -141,6 +152,8 @@ function TimelineComposerBody({
   onSubmit,
   onSelectManualLibrary,
 }: TimelineComposerBodyProps) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const [pickingImage, setPickingImage] = useState(false);
   const [voiceLoadingMsg, setVoiceLoadingMsg] = useState<string | null>(null);
@@ -179,6 +192,7 @@ function TimelineComposerBody({
     onTranscribed: handleVoiceTranscribed,
     onLoadingChange: setVoiceLoadingMsg,
     onError: setComposerError,
+    webUnsupportedMessage: '网页预览暂不支持录音，请直接打字或选择图片（手机端支持语音输入）',
   });
 
   useEffect(() => {
@@ -283,12 +297,12 @@ function TimelineComposerBody({
         {/* 错误提示条 */}
         {composerError ? (
           <View style={styles.errorStrip}>
-            <Feather name="alert-circle" size={13} color={Palette.danger} />
+            <Feather name="alert-circle" size={13} color={colors.danger} />
             <Text style={styles.errorText} numberOfLines={2}>
               {composerError}
             </Text>
             <Pressable hitSlop={8} onPress={() => setComposerError(null)}>
-              <Feather name="x" size={14} color={Palette.danger} />
+              <Feather name="x" size={14} color={colors.danger} />
             </Pressable>
           </View>
         ) : null}
@@ -304,13 +318,13 @@ function TimelineComposerBody({
               正在录音 {formattedRecordTime} · 点击结束并转为文字
             </Text>
             <View style={styles.stopChip}>
-              <Feather name="square" size={11} color={Palette.inkInverse} />
+              <Feather name="square" size={11} color={colors.inkInverse} />
               <Text style={styles.stopChipText}>停止</Text>
             </View>
           </Pressable>
         ) : voiceLoadingMsg ? (
           <View style={styles.transcribingBar}>
-            <ActivityIndicator size="small" color={Palette.brand} />
+            <ActivityIndicator size="small" color={colors.brand} />
             <Text style={styles.transcribingText}>{voiceLoadingMsg}</Text>
           </View>
         ) : null}
@@ -325,7 +339,7 @@ function TimelineComposerBody({
             if (composerError) setComposerError(null);
           }}
           placeholder="记点什么… 消费、读书进度、好物或此刻心情"
-          placeholderTextColor={Palette.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           multiline
           textAlignVertical="top"
           maxLength={4000}
@@ -357,7 +371,7 @@ function TimelineComposerBody({
                       pressed && { opacity: 0.75 },
                     ]}
                   >
-                    <Feather name="x" size={11} color={Palette.inkInverse} />
+                    <Feather name="x" size={11} color={colors.inkInverse} />
                   </Pressable>
                 </View>
               );
@@ -378,9 +392,9 @@ function TimelineComposerBody({
               ]}
             >
               {pickingImage ? (
-                <ActivityIndicator size="small" color={Palette.brand} style={styles.miniSpinner} />
+                <ActivityIndicator size="small" color={colors.brand} style={styles.miniSpinner} />
               ) : (
-                <Feather name="image" size={15} color={Palette.inkSecondary} />
+                <Feather name="image" size={15} color={colors.inkSecondary} />
               )}
               <Text style={styles.toolBtnText}>选图</Text>
             </Pressable>
@@ -395,7 +409,7 @@ function TimelineComposerBody({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Feather name="camera" size={15} color={Palette.inkSecondary} />
+                <Feather name="camera" size={15} color={colors.inkSecondary} />
                 <Text style={styles.toolBtnText}>拍照</Text>
               </Pressable>
             ) : null}
@@ -414,7 +428,7 @@ function TimelineComposerBody({
               <Feather
                 name="mic"
                 size={15}
-                color={isRecording ? Palette.danger : Palette.inkSecondary}
+                color={isRecording ? colors.danger : colors.inkSecondary}
               />
               <Text style={[styles.toolBtnText, isRecording && styles.toolBtnRecordingText]}>
                 {isRecording ? '录音中' : '语音'}
@@ -434,17 +448,17 @@ function TimelineComposerBody({
               <Feather
                 name="layers"
                 size={13}
-                color={manualPickerOpen ? Palette.brand : Palette.inkSecondary}
+                color={manualPickerOpen ? colors.brand : colors.inkSecondary}
               />
               <Text
-                style={[styles.manualToggleText, manualPickerOpen && { color: Palette.brand }]}
+                style={[styles.manualToggleText, manualPickerOpen && { color: colors.brand }]}
               >
                 手动分类记
               </Text>
               <Feather
                 name={manualPickerOpen ? 'chevron-up' : 'chevron-down'}
                 size={13}
-                color={manualPickerOpen ? Palette.brand : Palette.inkMuted}
+                color={manualPickerOpen ? colors.brand : colors.inkMuted}
               />
             </Pressable>
           ) : null}
@@ -461,7 +475,7 @@ function TimelineComposerBody({
               contentContainerStyle={styles.manualChipList}
             >
               {enabledTopLibraries.map((lib) => {
-                const tone = ToneMap[lib.color] ?? ToneMap.teal;
+                const tone = tones[lib.color] ?? tones.teal;
                 return (
                   <Pressable
                     key={lib.id}
@@ -507,7 +521,7 @@ function TimelineComposerBody({
           <Feather
             name="arrow-up"
             size={16}
-            color={canSend ? Palette.inkInverse : Palette.inkMuted}
+            color={canSend ? colors.inkInverse : colors.inkMuted}
           />
           <Text style={[styles.sendBtnText, !canSend && styles.sendBtnTextDisabled]}>发送</Text>
         </Pressable>
@@ -516,286 +530,298 @@ function TimelineComposerBody({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scroll: {
-    maxHeight: 460,
-  },
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 14,
-    gap: 12,
-  },
-  errorStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.dangerSoft,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 11,
-  },
-  errorText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.danger,
-  },
-  recordingBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFF5F6',
-    borderWidth: 1,
-    borderColor: '#FECDD3',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  recordDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Palette.danger,
-  },
-  recordingText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.danger,
-  },
-  stopChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.danger,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  stopChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  transcribingBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.brandSoft,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  transcribingText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  input: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 112,
-    maxHeight: 210,
-    fontSize: 15,
-    lineHeight: 23,
-    color: Palette.inkPrimary,
-  },
-  previewStrip: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingTop: 4,
-    paddingRight: 6,
-  },
-  previewItem: {
-    position: 'relative',
-  },
-  previewThumbWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: Palette.bgSubtle,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  previewThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  removeImgBtn: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 21,
-    height: 21,
-    borderRadius: 11,
-    backgroundColor: 'rgba(24, 26, 25, 0.84)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toolbarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  mediaTools: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  toolBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  toolBtnRecording: {
-    backgroundColor: Palette.dangerSoft,
-    borderColor: '#FECDD3',
-  },
-  toolBtnRecordingText: {
-    color: Palette.danger,
-  },
-  miniSpinner: {
-    transform: [{ scale: 0.72 }],
-  },
-  toolBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  manualToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSubtle,
-  },
-  manualToggleBtnActive: {
-    backgroundColor: Palette.brandSoft,
-  },
-  manualToggleText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  manualDrawer: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 13,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  manualDrawerLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-    marginLeft: 2,
-  },
-  manualChipList: {
-    flexDirection: 'row',
-    gap: 7,
-  },
-  manualLibChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
-  manualLibIcon: {
-    fontSize: 14,
-  },
-  manualLibName: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  manualLibSyncBadge: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 18,
-    paddingTop: 11,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-    backgroundColor: Palette.bgSurface,
-  },
-  footerHint: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '500',
-    color: Palette.inkMuted,
-  },
-  sendBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: Palette.brand,
-    flexShrink: 0,
-  },
-  sendBtnDisabled: {
-    backgroundColor: Palette.bgMuted,
-  },
-  sendBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  sendBtnTextDisabled: {
-    color: Palette.inkMuted,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 8,
+      paddingBottom: 13,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    headerTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    headerTitle: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    targetDateBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      backgroundColor: colors.brandSoft,
+    },
+    targetDateText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    closeBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scroll: {
+      maxHeight: 460,
+    },
+    scrollContent: {
+      paddingHorizontal: 18,
+      paddingTop: 14,
+      paddingBottom: 14,
+      gap: 12,
+    },
+    errorStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.dangerSoft,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 11,
+    },
+    errorText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.danger,
+    },
+    recordingBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.dangerSurface,
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+    },
+    recordDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.danger,
+    },
+    recordingText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.danger,
+    },
+    stopChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.danger,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    stopChipText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    transcribingBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.brandSoft,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+    },
+    transcribingText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    input: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      minHeight: 112,
+      maxHeight: 210,
+      fontSize: 15,
+      lineHeight: 23,
+      color: colors.inkPrimary,
+    },
+    previewStrip: {
+      flexDirection: 'row',
+      gap: 10,
+      paddingTop: 4,
+      paddingRight: 6,
+    },
+    previewItem: {
+      position: 'relative',
+    },
+    previewThumbWrap: {
+      width: 68,
+      height: 68,
+      borderRadius: 12,
+      overflow: 'hidden',
+      backgroundColor: colors.bgSubtle,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    previewThumb: {
+      width: '100%',
+      height: '100%',
+    },
+    removeImgBtn: {
+      position: 'absolute',
+      top: -6,
+      right: -6,
+      width: 21,
+      height: 21,
+      borderRadius: 11,
+      backgroundColor: 'rgba(24, 26, 25, 0.84)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    toolbarRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    mediaTools: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    toolBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    toolBtnRecording: {
+      backgroundColor: colors.dangerSoft,
+      borderColor: colors.dangerBorder,
+    },
+    toolBtnRecordingText: {
+      color: colors.danger,
+    },
+    miniSpinner: {
+      transform: [{ scale: 0.72 }],
+    },
+    toolBtnText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    manualToggleBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: colors.bgSubtle,
+    },
+    manualToggleBtnActive: {
+      backgroundColor: colors.brandSoft,
+    },
+    manualToggleText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    manualDrawer: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 13,
+      paddingHorizontal: 11,
+      paddingVertical: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 8,
+    },
+    manualDrawerLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkMuted,
+      marginLeft: 2,
+    },
+    manualChipList: {
+      flexDirection: 'row',
+      gap: 7,
+    },
+    manualLibChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 10,
+    },
+    manualLibIcon: {
+      fontSize: 14,
+    },
+    manualLibName: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    manualLibSyncBadge: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    footer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 18,
+      paddingTop: 11,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+      backgroundColor: colors.bgSurface,
+    },
+    footerHint: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '500',
+      color: colors.inkMuted,
+    },
+    sendBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: colors.brand,
+      flexShrink: 0,
+    },
+    sendBtnDisabled: {
+      backgroundColor: colors.bgMuted,
+    },
+    sendBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    sendBtnTextDisabled: {
+      color: colors.inkMuted,
+    },
+  });

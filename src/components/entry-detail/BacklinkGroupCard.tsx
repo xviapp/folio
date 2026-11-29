@@ -2,7 +2,8 @@ import Feather from '@expo/vector-icons/Feather';
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DynamicEntryCard } from '@/components/dynamic-renderer/DynamicViews';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { BacklinkGroupSection, LibraryRecord } from '@/db/models';
 
 export interface BacklinkGroupCardProps {
@@ -18,8 +19,10 @@ export function BacklinkGroupCard({
   onOpenEntry,
   onAddLinkedEntry,
 }: BacklinkGroupCardProps) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { sourceLibrary, relationFieldKey, relationFieldLabel, entries: relEntries } = group;
-  const srcTone = ToneMap[sourceLibrary.color] ?? ToneMap.teal;
+  const srcTone = tones[sourceLibrary.color] ?? tones.teal;
   const fieldMap = useMemo(
     () => new Map(sourceLibrary.fields.map((f) => [f.key, f])),
     [sourceLibrary.fields]
@@ -36,7 +39,7 @@ export function BacklinkGroupCard({
             <Text style={styles.sectionTitle}>
               {sourceLibrary.icon} {sourceLibrary.name} ({relEntries.length})
             </Text>
-            <Feather name="chevron-right" size={15} color={Palette.inkMuted} />
+            <Feather name="chevron-right" size={15} color={colors.inkMuted} />
           </View>
           <Text style={styles.backlinkFieldHint}>关联项：{relationFieldLabel}</Text>
         </Pressable>
@@ -67,52 +70,53 @@ export function BacklinkGroupCard({
   );
 }
 
-const styles = StyleSheet.create({
-  sectionCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 12,
-  },
-  subSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  backlinkHeaderLeft: {
-    flex: 1,
-    gap: 2,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  backlinkFieldHint: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  subAddBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  subAddBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  backlinkList: {
-    gap: 10,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    sectionCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 12,
+    },
+    subSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    backlinkHeaderLeft: {
+      flex: 1,
+      gap: 2,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    backlinkFieldHint: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    subAddBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    subAddBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    backlinkList: {
+      gap: 10,
+    },
+  });

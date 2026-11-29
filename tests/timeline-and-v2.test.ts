@@ -492,6 +492,21 @@ describe('4. Timeline CRUD, live hydration, search, pagination & image ref track
     assert.equal(pctHits.length, 1);
     assert.equal(pctHits[0].id, postId);
 
+    // Filter by occurredDate & date counts summary
+    const datedPostId = repo.createTimelinePost({
+      rawInput: '补记一条 10 月的日常',
+      occurredDate: '2026-10-15',
+      status: 'organized',
+    });
+    const oct15Posts = repo.listTimelinePosts({ occurredDate: '2026-10-15' });
+    assert.equal(oct15Posts.length, 1);
+    assert.equal(oct15Posts[0].id, datedPostId);
+    const octCounts = repo.listTimelineDateCounts('2026-10');
+    assert.equal(octCounts.get('2026-10-15'), 1);
+    const allCounts = repo.listTimelineDateCounts();
+    assert.equal(allCounts.get('2026-10-15'), 1);
+    assert.ok((allCounts.get(post.occurredDate) ?? 0) >= 1);
+
     // Filter by librarySlug & pagination
     const billPosts = repo.listTimelinePosts({ librarySlug: 'daily_bills' });
     assert.ok(billPosts.some((p) => p.id === postId));

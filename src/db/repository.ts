@@ -477,6 +477,10 @@ export class OmniRepository {
     return this.timelineStore.getTimelineSummaryStats(todayDate);
   }
 
+  listTimelineDateCounts(monthPrefix?: string): Map<string, number> {
+    return this.timelineStore.listTimelineDateCounts(monthPrefix);
+  }
+
   createTimelinePost(input: CreateTimelinePostInput): string {
     const postId = this.runWriteTransaction(() =>
       this.timelineStore.createTimelinePostInternal(input)

@@ -10,13 +10,79 @@ export interface TimelineDayGroup {
   posts: TimelinePostRecord[];
 }
 
+export interface TimelineHeaderDateInfo {
+  title: string;
+  dateMeta: string;
+  shortLabel: string;
+  isToday: boolean;
+}
+
+/**
+ * 格式化首页标题栏日期文案：
+ * - 今天：title = "今天"，dateMeta = "MM月DD日 周X"
+ * - 昨天：title = "昨天"，dateMeta = "MM月DD日 周X"
+ * - 今年其他天：title = "MM月DD日"，dateMeta = "周X"
+ * - 跨年：title = "MM月DD日"，dateMeta = "YYYY年 周X"
+ */
+export function formatTimelineHeaderDate(
+  dateStr: string,
+  now: Date = new Date()
+): TimelineHeaderDateInfo {
+  const trimmed = dateStr.trim();
+  const match = ISO_DATE_RE.exec(trimmed);
+  if (!match) {
+    return {
+      title: '日常',
+      dateMeta: trimmed || '未知日期',
+      shortLabel: trimmed || '日常',
+      isToday: false,
+    };
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const mm = match[2];
+  const dd = match[3];
+  const localDate = new Date(year, month - 1, day);
+  const weekday = WEEKDAY_LABELS[localDate.getDay()] ?? '';
+  const todayStr = formatLocalDate(now);
+  const yesterdayStr = formatLocalDateOffset(-1, now);
+
+  if (trimmed === todayStr) {
+    return {
+      title: '今天',
+      dateMeta: `${mm}月${dd}日 周${weekday}`,
+      shortLabel: '今天',
+      isToday: true,
+    };
+  }
+
+  if (trimmed === yesterdayStr) {
+    return {
+      title: '昨天',
+      dateMeta: `${mm}月${dd}日 周${weekday}`,
+      shortLabel: '昨天',
+      isToday: false,
+    };
+  }
+
+  const sameYear = year === now.getFullYear();
+  return {
+    title: `${mm}月${dd}日`,
+    dateMeta: sameYear ? `周${weekday}` : `${year}年 周${weekday}`,
+    shortLabel: sameYear ? `${mm}月${dd}日` : `${year}/${mm}/${dd}`,
+    isToday: false,
+  };
+}
+
 /**
  * 将 YYYY-MM-DD 格式化为友好日期分组标题：
  * - 今天：今天 · MM月DD日
  * - 昨天：昨天 · MM月DD日
  * - 其它：YYYY年MM月DD日 周X
  */
-function formatTimelineDayHeading(dateStr: string, now: Date = new Date()): string {
+export function formatTimelineDayHeading(dateStr: string, now: Date = new Date()): string {
   const trimmed = dateStr.trim();
   const match = ISO_DATE_RE.exec(trimmed);
   if (!match) {

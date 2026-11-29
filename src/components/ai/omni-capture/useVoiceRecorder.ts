@@ -7,6 +7,8 @@ export interface UseVoiceRecorderOptions {
   onTranscribed: (text: string) => void;
   onLoadingChange: (msg: string | null) => void;
   onError: (msg: string | null) => void;
+  /** Web 端不支持录音时的提示文案，默认仅引导打字输入 */
+  webUnsupportedMessage?: string;
 }
 
 /**
@@ -16,6 +18,7 @@ export function useVoiceRecorder({
   onTranscribed,
   onLoadingChange,
   onError,
+  webUnsupportedMessage = '网页预览暂不支持录音，请直接打字输入（手机端支持语音输入）',
 }: UseVoiceRecorderOptions) {
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -65,7 +68,7 @@ export function useVoiceRecorder({
 
   const startRecording = useCallback(async () => {
     if (Platform.OS === 'web' || !audioStream) {
-      onError('网页预览暂不支持录音，请直接打字或选择图片（手机端支持语音输入）');
+      onError(webUnsupportedMessage);
       return;
     }
     try {
@@ -84,7 +87,7 @@ export function useVoiceRecorder({
       setIsRecording(false);
       onError(err instanceof Error ? err.message : String(err));
     }
-  }, [audioStream, onError]);
+  }, [audioStream, onError, webUnsupportedMessage]);
 
   const toggleRecording = useCallback(
     async (signal?: AbortSignal) => {

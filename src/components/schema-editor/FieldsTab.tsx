@@ -9,13 +9,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import {
   ADVANCED_FIELD_TYPES,
   COMMON_FIELD_TYPES,
   FIELD_TYPE_META,
   ROLLUP_FNS,
 } from '@/constants/schema-meta';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import type { FieldDef } from '@/schema/field-defs';
 
@@ -40,6 +41,8 @@ export function FieldsTab({
   onMoveField,
   onRemoveField,
 }: FieldsTabProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [openTypePickerKey, setOpenTypePickerKey] = useState<string | null>(null);
 
   const toggleTypePicker = (rowKey: string) => {
@@ -57,7 +60,7 @@ export function FieldsTab({
       <View style={styles.sectionHeaderRow}>
         <Text style={styles.sectionTitle}>数据结构 · 共 {fields.length} 项</Text>
         <Pressable onPress={onAddField} style={styles.addFieldBtn}>
-          <Feather name="plus" size={14} color={Palette.brand} />
+          <Feather name="plus" size={14} color={colors.brand} />
           <Text style={styles.addFieldText}>添加一项</Text>
         </Pressable>
       </View>
@@ -81,7 +84,7 @@ export function FieldsTab({
                 value={field.label}
                 onChangeText={(v) => onUpdateField(index, { label: v })}
                 placeholder="填写名称，如：书摘随感、页码"
-                placeholderTextColor={Palette.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 style={[styles.smallInput, styles.fieldNameInput]}
               />
 
@@ -97,7 +100,7 @@ export function FieldsTab({
                 <Feather
                   name={typeBadgeIcon}
                   size={13}
-                  color={isPickerOpen ? Palette.brand : Palette.inkSecondary}
+                  color={isPickerOpen ? colors.brand : colors.inkSecondary}
                 />
                 <Text
                   numberOfLines={1}
@@ -109,7 +112,7 @@ export function FieldsTab({
                 <Feather
                   name={isPickerOpen ? 'chevron-up' : 'chevron-down'}
                   size={13}
-                  color={isPickerOpen ? Palette.brand : Palette.inkMuted}
+                  color={isPickerOpen ? colors.brand : colors.inkMuted}
                 />
               </Pressable>
 
@@ -123,7 +126,7 @@ export function FieldsTab({
                   style={({ pressed }) => [styles.delIconBtn, pressed && { opacity: 0.65 }]}
                   accessibilityLabel="删除记录项"
                 >
-                  <Feather name="trash-2" size={15} color={Palette.danger} />
+                  <Feather name="trash-2" size={15} color={colors.danger} />
                 </Pressable>
               ) : null}
             </View>
@@ -137,7 +140,7 @@ export function FieldsTab({
                       onPress={() => onMoveField(index, -1)}
                       style={[styles.metaChipBtn, index === 0 && styles.metaChipDisabled]}
                     >
-                      <Feather name="arrow-up" size={12} color={Palette.inkSecondary} />
+                      <Feather name="arrow-up" size={12} color={colors.inkSecondary} />
                       <Text style={styles.metaChipText}>上移</Text>
                     </Pressable>
                     <Pressable
@@ -148,7 +151,7 @@ export function FieldsTab({
                         index === fields.length - 1 && styles.metaChipDisabled,
                       ]}
                     >
-                      <Feather name="arrow-down" size={12} color={Palette.inkSecondary} />
+                      <Feather name="arrow-down" size={12} color={colors.inkSecondary} />
                       <Text style={styles.metaChipText}>下移</Text>
                     </Pressable>
                   </View>
@@ -161,12 +164,12 @@ export function FieldsTab({
                       <Feather
                         name={field.required ? 'check-square' : 'square'}
                         size={12}
-                        color={field.required ? Palette.brand : Palette.inkMuted}
+                        color={field.required ? colors.brand : colors.inkMuted}
                       />
                       <Text
                         style={[
                           styles.metaChipText,
-                          field.required && { color: Palette.brand, fontWeight: '700' },
+                          field.required && { color: colors.brand, fontWeight: '700' },
                         ]}
                       >
                         必填
@@ -184,7 +187,7 @@ export function FieldsTab({
                       value={field.unit ?? ''}
                       onChangeText={(u) => onUpdateField(index, { unit: u || undefined })}
                       placeholder="如：页、分钟、km、元/天"
-                      placeholderTextColor={Palette.inkMuted}
+                      placeholderTextColor={colors.inkMuted}
                       style={[styles.smallInput, styles.unitInput]}
                     />
                   </View>
@@ -215,7 +218,7 @@ export function FieldsTab({
                         <Feather
                           name={meta.icon}
                           size={13}
-                          color={active ? Palette.brand : Palette.inkSecondary}
+                          color={active ? colors.brand : colors.inkSecondary}
                         />
                         <Text
                           numberOfLines={1}
@@ -243,7 +246,7 @@ export function FieldsTab({
                     <Feather
                       name={field.multiline ? 'check-square' : 'square'}
                       size={14}
-                      color={field.multiline ? Palette.brand : Palette.inkMuted}
+                      color={field.multiline ? colors.brand : colors.inkMuted}
                     />
                     <Text
                       style={[
@@ -278,7 +281,7 @@ export function FieldsTab({
                         <Feather
                           name={meta.icon}
                           size={13}
-                          color={active ? Palette.brand : Palette.inkSecondary}
+                          color={active ? colors.brand : colors.inkSecondary}
                         />
                         <Text
                           numberOfLines={1}
@@ -309,7 +312,7 @@ export function FieldsTab({
                   })
                 }
                 placeholder="选项列表，用逗号分隔（如：待办, 进行中, 已完成）"
-                placeholderTextColor={Palette.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 style={styles.smallInput}
               />
             )}
@@ -349,7 +352,7 @@ export function FieldsTab({
                 value={field.formulaExpr ?? ''}
                 onChangeText={(v) => onUpdateField(index, { formulaExpr: v })}
                 placeholder="表达式，如: ROUND(price / MAX(1, DAYS_SINCE(buy_date)), 2)"
-                placeholderTextColor={Palette.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 autoCapitalize="none"
                 style={styles.smallInput}
               />
@@ -384,6 +387,8 @@ function RollupConfigEditor({
   libraries: LibraryRecord[];
   onChange: (cfg: NonNullable<FieldDef['rollupConfig']>) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const currentRelKey = field.rollupConfig?.relationFieldKey ?? '';
   const currentTargetKey = field.rollupConfig?.targetFieldKey ?? '';
   const currentFn = field.rollupConfig?.fn ?? 'SUM';
@@ -531,7 +536,7 @@ function RollupConfigEditor({
               })
             }
             placeholder="先添加一个「关联分类」字段或子分类"
-            placeholderTextColor={Palette.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             autoCapitalize="none"
             style={[styles.smallInput, { flex: 1 }]}
           />
@@ -545,7 +550,7 @@ function RollupConfigEditor({
               })
             }
             placeholder="目标字段"
-            placeholderTextColor={Palette.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             autoCapitalize="none"
             style={[styles.smallInput, { width: 96 }]}
           />
@@ -555,255 +560,256 @@ function RollupConfigEditor({
   );
 }
 
-const styles = StyleSheet.create({
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    gap: 12,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-    marginTop: 4,
-  },
-  addFieldBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  addFieldText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  rowGap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  smallInput: {
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: Palette.inkPrimary,
-  },
-  fieldCard: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  fieldCardActive: {
-    borderColor: Palette.brand,
-  },
-  fieldNameInput: {
-    flex: 1,
-    minWidth: 0,
-    height: 38,
-    paddingVertical: 0,
-  },
-  typeSelectBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 38,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    flexShrink: 0,
-  },
-  typeSelectBtnOpen: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: Palette.brand,
-  },
-  typeSelectText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-    maxWidth: 68,
-  },
-  typeSelectTextOpen: {
-    color: Palette.brand,
-  },
-  delIconBtn: {
-    width: 34,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  typeDropdownPanel: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  fieldMetaBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  moveBtnsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  metaChipBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  metaChipBtnActive: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: Palette.brand,
-  },
-  metaChipDisabled: {
-    opacity: 0.35,
-  },
-  metaChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  unitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  unitInput: {
-    flex: 1,
-    height: 34,
-    paddingVertical: 0,
-  },
-  typeGroupLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-  },
-  typeGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  typeGridCell: {
-    width: '31.5%',
-    flexGrow: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 9,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  typeGridCellActive: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: Palette.brand,
-  },
-  typeGridCellText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  typeGridCellTextActive: {
-    color: Palette.brand,
-    fontWeight: '700',
-  },
-  multilineToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 9,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  multilineToggleRowActive: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: Palette.brand,
-  },
-  multilineToggleText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  multilineToggleTextActive: {
-    color: Palette.brand,
-    fontWeight: '700',
-  },
-  rollupBox: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 10,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 7,
-  },
-  typeChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  typeChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  typeChipActive: {
-    backgroundColor: Palette.brand,
-    borderColor: Palette.brand,
-  },
-  typeChipText: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    fontWeight: '600',
-  },
-  typeChipTextActive: {
-    color: Palette.inkInverse,
-  },
-  subFieldHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+      gap: 12,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 6,
+    },
+    sectionTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+      marginTop: 4,
+    },
+    addFieldBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    addFieldText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    rowGap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    smallInput: {
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      fontSize: 13,
+      color: colors.inkPrimary,
+    },
+    fieldCard: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 8,
+    },
+    fieldCardActive: {
+      borderColor: colors.brand,
+    },
+    fieldNameInput: {
+      flex: 1,
+      minWidth: 0,
+      height: 38,
+      paddingVertical: 0,
+    },
+    typeSelectBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      height: 38,
+      paddingHorizontal: 10,
+      borderRadius: 10,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      flexShrink: 0,
+    },
+    typeSelectBtnOpen: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brand,
+    },
+    typeSelectText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      maxWidth: 68,
+    },
+    typeSelectTextOpen: {
+      color: colors.brand,
+    },
+    delIconBtn: {
+      width: 34,
+      height: 38,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    typeDropdownPanel: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 12,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 8,
+    },
+    fieldMetaBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingBottom: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    moveBtnsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    metaChipBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    metaChipBtnActive: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brand,
+    },
+    metaChipDisabled: {
+      opacity: 0.35,
+    },
+    metaChipText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    unitRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    unitInput: {
+      flex: 1,
+      height: 34,
+      paddingVertical: 0,
+    },
+    typeGroupLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkMuted,
+    },
+    typeGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    typeGridCell: {
+      width: '31.5%',
+      flexGrow: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      paddingVertical: 8,
+      paddingHorizontal: 6,
+      borderRadius: 9,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    typeGridCellActive: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brand,
+    },
+    typeGridCellText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    typeGridCellTextActive: {
+      color: colors.brand,
+      fontWeight: '700',
+    },
+    multilineToggleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 9,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    multilineToggleRowActive: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brand,
+    },
+    multilineToggleText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    multilineToggleTextActive: {
+      color: colors.brand,
+      fontWeight: '700',
+    },
+    rollupBox: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 10,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 7,
+    },
+    typeChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+    },
+    typeChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    typeChipActive: {
+      backgroundColor: colors.brand,
+      borderColor: colors.brand,
+    },
+    typeChipText: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      fontWeight: '600',
+    },
+    typeChipTextActive: {
+      color: colors.inkInverse,
+    },
+    subFieldHint: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+  });

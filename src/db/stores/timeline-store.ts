@@ -160,6 +160,12 @@ export class TimelineStore {
     const conditions: string[] = [];
     const params: SqlParam[] = [];
 
+    const trimmedDate = options?.occurredDate?.trim();
+    if (trimmedDate) {
+      conditions.push('p.occurred_date = ?');
+      params.push(trimmedDate);
+    }
+
     if (options?.status) {
       conditions.push('p.status = ?');
       params.push(options.status);
@@ -302,6 +308,37 @@ export class TimelineStore {
       pendingCount: Number(row?.pending_count ?? 0),
       failedCount: Number(row?.failed_count ?? 0),
     };
+  }
+
+  /**
+   * 统计每日日常记录数（借助 idx_timeline_posts_occurred 覆盖索引扫描），
+   * 可按 YYYY-MM 月份前缀范围查询，供日历选择器高亮有记录的日期。
+   */
+  listTimelineDateCounts(monthPrefix?: string): Map<string, number> {
+    const trimmedPrefix = monthPrefix?.trim();
+    const rows = trimmedPrefix
+      ? this.driver.getAllSync<{ occurred_date: string; cnt: number }>(
+          `SELECT occurred_date, COUNT(*) AS cnt
+           FROM timeline_posts
+           WHERE occurred_date >= ? AND occurred_date <= ?
+           GROUP BY occurred_date
+           ORDER BY occurred_date DESC`,
+          [`${trimmedPrefix}-01`, `${trimmedPrefix}-31`]
+        )
+      : this.driver.getAllSync<{ occurred_date: string; cnt: number }>(
+          `SELECT occurred_date, COUNT(*) AS cnt
+           FROM timeline_posts
+           GROUP BY occurred_date
+           ORDER BY occurred_date DESC`
+        );
+
+    const result = new Map<string, number>();
+    for (const r of rows) {
+      if (r.occurred_date) {
+        result.set(r.occurred_date, Number(r.cnt ?? 0));
+      }
+    }
+    return result;
   }
 
   /**

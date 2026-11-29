@@ -8,7 +8,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import {
   buildMonthCalendarCells,
   formatLocalDate,
@@ -46,9 +47,12 @@ function parseIsoDate(raw: string): { year: number; month: number } | null {
 export function InlineDatePicker({
   value,
   onChange,
-  accentColor = Palette.brand,
+  accentColor,
   presets,
 }: InlineDatePickerProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const resolvedAccent = accentColor ?? colors.brand;
   const quickPresets = presets ?? DEFAULT_PRESETS;
   const todayStr = formatLocalDate();
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -88,14 +92,14 @@ export function InlineDatePicker({
           value={value}
           onChangeText={onChange}
           placeholder="YYYY-MM-DD"
-          placeholderTextColor={Palette.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           style={styles.textInput}
         />
         <Pressable
           onPress={toggleCalendar}
           style={({ pressed }) => [
             styles.calToggleBtn,
-            calendarOpen && { backgroundColor: `${accentColor}18`, borderColor: accentColor },
+            calendarOpen && { backgroundColor: `${resolvedAccent}22`, borderColor: resolvedAccent },
             pressed && { opacity: 0.75 },
           ]}
           accessibilityLabel="展开日期选择日历"
@@ -103,9 +107,9 @@ export function InlineDatePicker({
           <Feather
             name="calendar"
             size={15}
-            color={calendarOpen ? accentColor : Palette.inkSecondary}
+            color={calendarOpen ? resolvedAccent : colors.inkSecondary}
           />
-          <Text style={[styles.calToggleText, calendarOpen && { color: accentColor }]}>
+          <Text style={[styles.calToggleText, calendarOpen && { color: resolvedAccent }]}>
             {calendarOpen ? '收起' : '选日期'}
           </Text>
         </Pressable>
@@ -129,11 +133,11 @@ export function InlineDatePicker({
                 }}
                 style={({ pressed }) => [
                   styles.quickChip,
-                  active && { backgroundColor: accentColor },
+                  active && { backgroundColor: resolvedAccent },
                   pressed && { opacity: 0.75 },
                 ]}
               >
-                <Text style={[styles.quickChipText, active && { color: Palette.inkInverse }]}>
+                <Text style={[styles.quickChipText, active && { color: colors.inkInverse }]}>
                   {q.label}
                 </Text>
               </Pressable>
@@ -150,7 +154,7 @@ export function InlineDatePicker({
               onPress={() => shiftMonth(-1)}
               style={({ pressed }) => [styles.navBtn, pressed && { opacity: 0.65 }]}
             >
-              <Feather name="chevron-left" size={16} color={Palette.inkPrimary} />
+              <Feather name="chevron-left" size={16} color={colors.inkPrimary} />
             </Pressable>
             <Text style={styles.monthTitle}>
               {viewYear} 年 {viewMonth + 1} 月
@@ -160,7 +164,7 @@ export function InlineDatePicker({
               onPress={() => shiftMonth(1)}
               style={({ pressed }) => [styles.navBtn, pressed && { opacity: 0.65 }]}
             >
-              <Feather name="chevron-right" size={16} color={Palette.inkPrimary} />
+              <Feather name="chevron-right" size={16} color={colors.inkPrimary} />
             </Pressable>
           </View>
 
@@ -188,16 +192,16 @@ export function InlineDatePicker({
                   }}
                   style={({ pressed }) => [
                     styles.dayCell,
-                    isToday && !selected && { borderWidth: 1.5, borderColor: accentColor },
-                    selected && { backgroundColor: accentColor },
+                    isToday && !selected && { borderWidth: 1.5, borderColor: resolvedAccent },
+                    selected && { backgroundColor: resolvedAccent },
                     pressed && { opacity: 0.75 },
                   ]}
                 >
                   <Text
                     style={[
                       styles.dayText,
-                      isToday && !selected && { color: accentColor, fontWeight: '800' },
-                      selected && { color: Palette.inkInverse, fontWeight: '800' },
+                      isToday && !selected && { color: resolvedAccent, fontWeight: '800' },
+                      selected && { color: colors.inkInverse, fontWeight: '800' },
                     ]}
                   >
                     {dayNum}
@@ -212,109 +216,110 @@ export function InlineDatePicker({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    gap: 8,
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  textInput: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 15,
-    color: Palette.inkPrimary,
-  },
-  calToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 44,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  calToggleText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  quickChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  quickChip: {
-    backgroundColor: Palette.bgSubtle,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  quickChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  calBox: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 6,
-  },
-  calHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  navBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSurface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  monthTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  weekRow: {
-    flexDirection: 'row',
-  },
-  weekLabel: {
-    width: '14.28%',
-    textAlign: 'center',
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  daysGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  dayCell: {
-    width: '14.28%',
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-  },
-  dayText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    wrap: {
+      gap: 8,
+    },
+    inputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    textInput: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      fontSize: 15,
+      color: colors.inkPrimary,
+    },
+    calToggleBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      height: 44,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    calToggleText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    quickChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    quickChip: {
+      backgroundColor: colors.bgSubtle,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 8,
+    },
+    quickChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    calBox: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 6,
+    },
+    calHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 2,
+    },
+    navBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 8,
+      backgroundColor: colors.bgSurface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    monthTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    weekRow: {
+      flexDirection: 'row',
+    },
+    weekLabel: {
+      width: '14.28%',
+      textAlign: 'center',
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    daysGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+    },
+    dayCell: {
+      width: '14.28%',
+      height: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 9,
+    },
+    dayText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+  });

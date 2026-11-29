@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { parseAndValidateAiJson } from '../src/ai/schemas';
 import {
   buildMonthCalendarCells,
+  buildOccurredAtForDate,
+  formatLocalDate,
   formatShortRelativeTime,
+  shiftLocalDate,
 } from '../src/engine/date';
 import { buildEntryPayloadValidator, type FieldDef } from '../src/schema/field-defs';
 
@@ -84,5 +87,18 @@ describe('date helpers', () => {
     assert.equal(formatShortRelativeTime(new Date(2026, 10, 24, 23, 0, 0).getTime(), base), '昨天');
     assert.equal(formatShortRelativeTime(new Date(2026, 10, 21, 12, 0, 0).getTime(), base), '4天前');
     assert.equal(formatShortRelativeTime(new Date(2026, 10, 10, 12, 0, 0).getTime(), base), '11/10');
+  });
+
+  it('shifts local dates across month and year boundaries and builds target timestamps', () => {
+    assert.equal(shiftLocalDate('2026-03-01', -1), '2026-02-28');
+    assert.equal(shiftLocalDate('2024-03-01', -1), '2024-02-29');
+    assert.equal(shiftLocalDate('2025-12-31', 1), '2026-01-01');
+
+    const now = new Date(2026, 10, 29, 14, 35, 12);
+    assert.equal(buildOccurredAtForDate('2026-11-29', now), now.getTime());
+    const pastTs = buildOccurredAtForDate('2026-11-20', now);
+    assert.equal(formatLocalDate(pastTs), '2026-11-20');
+    assert.equal(new Date(pastTs).getHours(), 14);
+    assert.equal(new Date(pastTs).getMinutes(), 35);
   });
 });

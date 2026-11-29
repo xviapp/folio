@@ -1,10 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   LayoutAnimation,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -28,21 +28,26 @@ import {
 } from '@/components/ai/omni-capture/scene-config';
 import { useVoiceRecorder } from '@/components/ai/omni-capture/useVoiceRecorder';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import {
+  readAtRevision,
   useOmniModalActions,
   useOmniModalState,
   useRepository,
 } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { ArchitectLibraryDiff } from '@/db/models';
 import { createId } from '@/engine/id';
 import type { DashboardWidget } from '@/schema/view-dsl';
+import { useSafeNavigation } from '@/utils/navigation';
 
 type ModalResult =
   | { role: 'architect'; plan: ArchitectPlan }
   | { role: 'analyst'; answer: AnalystAnswer };
 
 export function OmniCaptureModal() {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { libraries } = useRepository();
   const { omniModalVisible, omniScene, omniTargetSlug, omniInitialAction } = useOmniModalState();
   const { closeOmniCapture } = useOmniModalActions();
@@ -64,7 +69,7 @@ export function OmniCaptureModal() {
       header={
         <View style={styles.header}>
           <View style={styles.headerTitleRow}>
-            <Feather name={headerConfig.icon} size={18} color={Palette.brand} />
+            <Feather name={headerConfig.icon} size={18} color={colors.brand} />
             <Text style={styles.headerTitle} numberOfLines={1}>
               {headerConfig.title}
             </Text>
@@ -77,7 +82,7 @@ export function OmniCaptureModal() {
             hitSlop={8}
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }]}
           >
-            <Feather name="x" size={20} color={Palette.inkSecondary} />
+            <Feather name="x" size={20} color={colors.inkSecondary} />
           </Pressable>
         </View>
       }
@@ -88,9 +93,11 @@ export function OmniCaptureModal() {
 }
 
 function OmniCaptureBody() {
-  const router = useRouter();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const nav = useSafeNavigation();
   const insets = useSafeAreaInsets();
-  const { repo, libraries, hasApiKey } = useRepository();
+  const { repo, libraries, revision, hasApiKey } = useRepository();
   const { omniScene, omniTargetSlug, omniInitialAction } = useOmniModalState();
   const { closeOmniCapture } = useOmniModalActions();
 
@@ -132,11 +139,15 @@ function OmniCaptureBody() {
     didTriggerActionRef.current = true;
 
     const timer = setTimeout(() => {
+      if (Platform.OS !== 'web' && !hasApiKey) {
+        setErrorMsg('语音听写需要先在「设置」中配置 DeepSeek API Key');
+        return;
+      }
       void startRecording();
     }, 180);
 
     return () => clearTimeout(timer);
-  }, [omniInitialAction, startRecording]);
+  }, [omniInitialAction, hasApiKey, startRecording]);
 
   const role = resolveRoleForScene(omniScene);
   const isArchitectRole = role === 'architect';
@@ -146,6 +157,11 @@ function OmniCaptureBody() {
   const showComposerBody = !result || composerExpanded;
 
   const handleToggleVoicePress = () => {
+    setErrorMsg(null);
+    if (!isRecording && Platform.OS !== 'web' && !hasApiKey) {
+      setErrorMsg('语音听写需要先在「设置」中配置 DeepSeek API Key');
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -210,10 +226,10 @@ function OmniCaptureBody() {
 
   const architectDiffs: ArchitectLibraryDiff[] = useMemo(
     () =>
-      repo && isArchitectRole && result?.role === 'architect'
-        ? repo.analyzeArchitectPlanDiff(result.plan)
+      isArchitectRole && result?.role === 'architect'
+        ? readAtRevision(repo, revision, (r) => r.analyzeArchitectPlanDiff(result.plan), [])
         : [],
-    [repo, isArchitectRole, result]
+    [repo, revision, isArchitectRole, result]
   );
   const hasDestructivePlanChanges = architectDiffs.some((d) => d.hasDestructiveChanges);
 
@@ -266,12 +282,12 @@ function OmniCaptureBody() {
             onPress={() => {
               closeOmniCapture();
               setTimeout(() => {
-                router.navigate('/(tabs)/settings');
+                nav.navigate('/(tabs)/settings');
               }, 200);
             }}
             style={({ pressed }) => [styles.keyNotice, pressed && { opacity: 0.78 }]}
           >
-            <Feather name="key" size={15} color={Palette.warning} />
+            <Feather name="key" size={15} color={colors.warning} />
             <Text style={styles.keyNoticeText}>
               还未填写 API Key，点这里去「设置」连接后即可使用 →
             </Text>
@@ -286,13 +302,13 @@ function OmniCaptureBody() {
             }}
             style={({ pressed }) => [styles.collapsedPromptBar, pressed && { opacity: 0.78 }]}
           >
-            <Feather name="message-square" size={14} color={Palette.brand} />
+            <Feather name="message-square" size={14} color={colors.brand} />
             <Text style={styles.collapsedPromptText} numberOfLines={1}>
               {inputText.trim() || '已发送请求'}
             </Text>
             <View style={styles.collapsedPromptAction}>
               <Text style={styles.collapsedPromptActionText}>修改</Text>
-              <Feather name="chevron-down" size={13} color={Palette.brand} />
+              <Feather name="chevron-down" size={13} color={colors.brand} />
             </View>
           </Pressable>
         ) : null}
@@ -304,7 +320,7 @@ function OmniCaptureBody() {
               onChangeText={setInputText}
               multiline
               placeholder={inputPlaceholder}
-              placeholderTextColor={Palette.inkMuted}
+              placeholderTextColor={colors.inkMuted}
               style={styles.omniInput}
             />
 
@@ -316,9 +332,9 @@ function OmniCaptureBody() {
                 {isRecording ? (
                   <Animated.View style={[styles.recordingPulseDot, { opacity: recordPulse }]} />
                 ) : (
-                  <Feather name="mic" size={15} color={Palette.brand} />
+                  <Feather name="mic" size={15} color={colors.brand} />
                 )}
-                <Text style={[styles.toolChipText, isRecording && { color: Palette.inkInverse }]}>
+                <Text style={[styles.toolChipText, isRecording && { color: colors.inkInverse }]}>
                   {isRecording ? `停止 ${formattedRecordTime}` : '语音'}
                 </Text>
               </Pressable>
@@ -362,14 +378,14 @@ function OmniCaptureBody() {
 
         {successMsg ? (
           <View style={styles.successBanner}>
-            <Feather name="check-circle" size={15} color={Palette.success} />
+            <Feather name="check-circle" size={15} color={colors.success} />
             <Text style={styles.successText}>{successMsg}</Text>
           </View>
         ) : null}
 
         {loadingStep ? (
           <View style={styles.loadingCard}>
-            <ActivityIndicator size="small" color={Palette.brand} />
+            <ActivityIndicator size="small" color={colors.brand} />
             <Text style={styles.loadingText}>{loadingStep}</Text>
           </View>
         ) : null}
@@ -405,10 +421,10 @@ function OmniCaptureBody() {
               onPress={handleConfirmPlan}
               style={[
                 styles.primaryBtn,
-                hasDestructivePlanChanges && { backgroundColor: Palette.danger },
+                hasDestructivePlanChanges && { backgroundColor: colors.danger },
               ]}
             >
-              <Feather name="check" size={16} color={Palette.inkInverse} />
+              <Feather name="check" size={16} color={colors.inkInverse} />
               <Text style={styles.primaryBtnText}>
                 {hasDestructivePlanChanges ? '已知晓风险，仍要应用' : '确认应用'}
               </Text>
@@ -443,7 +459,7 @@ function OmniCaptureBody() {
             <Feather
               name={isArchitectRole ? 'sliders' : 'bar-chart-2'}
               size={15}
-              color={Palette.inkInverse}
+              color={colors.inkInverse}
             />
             <Text style={styles.primaryBtnText}>{getPrimarySendLabel(role)}</Text>
           </Pressable>
@@ -453,261 +469,262 @@ function OmniCaptureBody() {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  headerTitleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginRight: 8,
-  },
-  headerTitle: {
-    flexShrink: 1,
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  roleBadge: {
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  roleBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  body: {
-    paddingHorizontal: 20,
-  },
-  bodyContent: {
-    paddingVertical: 14,
-    gap: 12,
-  },
-  collapsedPromptBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  collapsedPromptText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  collapsedPromptAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  collapsedPromptActionText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  recordingPulseDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Palette.inkInverse,
-  },
-  recordingBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.dangerSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  recordingBannerDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Palette.danger,
-  },
-  recordingBannerText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.danger,
-  },
-  keyNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.warningSoft,
-    padding: 12,
-    borderRadius: 12,
-  },
-  keyNoticeText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.warning,
-  },
-  omniInput: {
-    minHeight: 88,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 14,
-    padding: 14,
-    fontSize: 15,
-    color: Palette.inkPrimary,
-    textAlignVertical: 'top',
-    lineHeight: 22,
-  },
-  toolsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-  },
-  toolChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  toolChipRecording: {
-    backgroundColor: Palette.danger,
-  },
-  toolChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  modeSafetyHint: {
-    flex: 1,
-    textAlign: 'right',
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  examplesBox: {
-    gap: 7,
-  },
-  examplePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.bgCanvas,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  exampleTag: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  exampleText: {
-    flex: 1,
-    fontSize: 12,
-    color: Palette.inkSecondary,
-  },
-  errorBanner: {
-    backgroundColor: Palette.dangerSoft,
-    padding: 12,
-    borderRadius: 12,
-  },
-  errorText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.danger,
-  },
-  successBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.successSoft,
-    padding: 12,
-    borderRadius: 12,
-  },
-  successText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.success,
-  },
-  loadingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Palette.brandSoft,
-    padding: 14,
-    borderRadius: 12,
-  },
-  loadingText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.brand,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  secondaryBtn: {
-    flex: 1,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  primaryBtn: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Palette.brand,
-  },
-  primaryBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    headerTitleRow: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginRight: 8,
+    },
+    headerTitle: {
+      flexShrink: 1,
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    roleBadge: {
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
+    roleBadgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    closeBtn: {
+      padding: 4,
+    },
+    body: {
+      paddingHorizontal: 20,
+    },
+    bodyContent: {
+      paddingVertical: 14,
+      gap: 12,
+    },
+    collapsedPromptBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    collapsedPromptText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    collapsedPromptAction: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+    },
+    collapsedPromptActionText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    recordingPulseDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.inkInverse,
+    },
+    recordingBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.dangerSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 10,
+    },
+    recordingBannerDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.danger,
+    },
+    recordingBannerText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.danger,
+    },
+    keyNotice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.warningSoft,
+      padding: 12,
+      borderRadius: 12,
+    },
+    keyNoticeText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.warning,
+    },
+    omniInput: {
+      minHeight: 88,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 14,
+      padding: 14,
+      fontSize: 15,
+      color: colors.inkPrimary,
+      textAlignVertical: 'top',
+      lineHeight: 22,
+    },
+    toolsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 8,
+    },
+    toolChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 999,
+    },
+    toolChipRecording: {
+      backgroundColor: colors.danger,
+    },
+    toolChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    modeSafetyHint: {
+      flex: 1,
+      textAlign: 'right',
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    examplesBox: {
+      gap: 7,
+    },
+    examplePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.bgCanvas,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    exampleTag: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+    },
+    exampleText: {
+      flex: 1,
+      fontSize: 12,
+      color: colors.inkSecondary,
+    },
+    errorBanner: {
+      backgroundColor: colors.dangerSoft,
+      padding: 12,
+      borderRadius: 12,
+    },
+    errorText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.danger,
+    },
+    successBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.successSoft,
+      padding: 12,
+      borderRadius: 12,
+    },
+    successText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.success,
+    },
+    loadingCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.brandSoft,
+      padding: 14,
+      borderRadius: 12,
+    },
+    loadingText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.brand,
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: 10,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    secondaryBtn: {
+      flex: 1,
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    secondaryBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    primaryBtn: {
+      flex: 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: colors.brand,
+    },
+    primaryBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

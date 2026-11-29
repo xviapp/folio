@@ -3,8 +3,9 @@ import { Image } from 'expo-image';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatFieldDisplay } from '@/components/dynamic-renderer/DynamicViews';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import { useRepository } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { ChildLibrarySection, LibraryRecord } from '@/db/models';
 import { formatLocalDate } from '@/engine/date';
 import {
@@ -37,9 +38,11 @@ export function ChildTimelineSection({
   onOpenFullModal,
   onPreviewImage,
 }: ChildTimelineSectionProps) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { repo } = useRepository();
   const { childLibrary, relationFieldKey, entries: subEntries } = section;
-  const subTone = ToneMap[childLibrary.color] ?? ToneMap.teal;
+  const subTone = tones[childLibrary.color] ?? tones.teal;
 
   const [draftText, setDraftText] = useState('');
   const [draftImg, setDraftImg] = useState('');
@@ -159,7 +162,7 @@ export function ChildTimelineSection({
           <Text style={styles.sectionTitle}>
             {childLibrary.icon} {childLibrary.name} ({subEntries.length})
           </Text>
-          <Feather name="chevron-right" size={15} color={Palette.inkMuted} />
+          <Feather name="chevron-right" size={15} color={colors.inkMuted} />
         </Pressable>
 
         <Pressable
@@ -184,7 +187,7 @@ export function ChildTimelineSection({
                   ? `记下${quickTextField.label}、要点或随感...`
                   : `记下${childLibrary.name}要点或随感...`)
               }
-              placeholderTextColor={Palette.inkMuted}
+              placeholderTextColor={colors.inkMuted}
               style={styles.quickInput}
             />
           ) : null}
@@ -197,7 +200,7 @@ export function ChildTimelineSection({
                 contentFit="cover"
               />
               <Pressable onPress={() => setDraftImg('')}>
-                <Feather name="x-circle" size={17} color={Palette.danger} />
+                <Feather name="x-circle" size={17} color={colors.danger} />
               </Pressable>
             </View>
           ) : null}
@@ -223,7 +226,7 @@ export function ChildTimelineSection({
                 !hasQuickContent && styles.quickSubmitBtnDisabled,
               ]}
             >
-              <Feather name="check" size={13} color={Palette.inkInverse} />
+              <Feather name="check" size={13} color={colors.inkInverse} />
               <Text style={styles.quickSubmitText}>快捷记录</Text>
             </Pressable>
           </View>
@@ -370,197 +373,198 @@ export function ChildTimelineSection({
   );
 }
 
-const styles = StyleSheet.create({
-  sectionCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 12,
-  },
-  subSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  subAddBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  subAddBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  quickComposer: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 11,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 9,
-  },
-  quickInput: {
-    minHeight: 54,
-    fontSize: 14,
-    lineHeight: 20,
-    color: Palette.inkPrimary,
-    textAlignVertical: 'top',
-    padding: 0,
-  },
-  quickImgPreviewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  quickImgThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-  },
-  quickActionsBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  quickToolChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  quickToolText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  quickSubmitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  quickSubmitBtnDisabled: {
-    opacity: 0.38,
-  },
-  quickSubmitText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  quickErrorText: {
-    fontSize: 12,
-    color: Palette.danger,
-    fontWeight: '600',
-  },
-  mutedText: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    lineHeight: 19,
-  },
-  timelineList: {
-    marginTop: 2,
-  },
-  timelineRow: {
-    flexDirection: 'row',
-    gap: 11,
-  },
-  timelineRailCol: {
-    width: 14,
-    alignItems: 'center',
-  },
-  timelineDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    marginTop: 14,
-  },
-  timelineLine: {
-    flex: 1,
-    width: 2,
-    backgroundColor: Palette.borderHairline,
-    marginVertical: 3,
-  },
-  timelineCard: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    marginBottom: 10,
-    gap: 7,
-  },
-  timelineMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  timelineDateText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  timelineBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  timelineBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  timelineMetricsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  timelineMetricChip: {
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-  },
-  timelineMetricText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  timelineBodyText: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: Palette.inkPrimary,
-  },
-  timelinePhoto: {
-    width: '100%',
-    height: 150,
-    borderRadius: 10,
-    backgroundColor: Palette.bgSubtle,
-    marginTop: 2,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    sectionCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 12,
+    },
+    subSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    subAddBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    subAddBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    quickComposer: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 11,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 9,
+    },
+    quickInput: {
+      minHeight: 54,
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.inkPrimary,
+      textAlignVertical: 'top',
+      padding: 0,
+    },
+    quickImgPreviewRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    quickImgThumb: {
+      width: 48,
+      height: 48,
+      borderRadius: 8,
+    },
+    quickActionsBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    quickToolChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    quickToolText: {
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    quickSubmitBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 999,
+    },
+    quickSubmitBtnDisabled: {
+      opacity: 0.38,
+    },
+    quickSubmitText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    quickErrorText: {
+      fontSize: 12,
+      color: colors.danger,
+      fontWeight: '600',
+    },
+    mutedText: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      lineHeight: 19,
+    },
+    timelineList: {
+      marginTop: 2,
+    },
+    timelineRow: {
+      flexDirection: 'row',
+      gap: 11,
+    },
+    timelineRailCol: {
+      width: 14,
+      alignItems: 'center',
+    },
+    timelineDot: {
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+      marginTop: 14,
+    },
+    timelineLine: {
+      flex: 1,
+      width: 2,
+      backgroundColor: colors.borderHairline,
+      marginVertical: 3,
+    },
+    timelineCard: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      marginBottom: 10,
+      gap: 7,
+    },
+    timelineMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    timelineDateText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    timelineBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+    },
+    timelineBadgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    timelineMetricsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    timelineMetricChip: {
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 7,
+    },
+    timelineMetricText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    timelineBodyText: {
+      fontSize: 14,
+      lineHeight: 21,
+      color: colors.inkPrimary,
+    },
+    timelinePhoto: {
+      width: '100%',
+      height: 150,
+      borderRadius: 10,
+      backgroundColor: colors.bgSubtle,
+      marginTop: 2,
+    },
+  });

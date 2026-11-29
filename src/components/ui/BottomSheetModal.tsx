@@ -14,7 +14,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useThemedStyles } from '@/context/theme-context';
 
 interface BottomSheetModalProps {
   visible: boolean;
@@ -48,6 +49,7 @@ export function BottomSheetModal({
   sheetStyle,
 }: BottomSheetModalProps) {
   const initialOffscreen = Math.max(Dimensions.get('window').height * 0.72, 420);
+  const styles = useThemedStyles(createStyles);
   const [mounted, setMounted] = useState(visible);
 
   // 当 visible 从 false 变为 true 时同步挂载 Modal，避免在 useEffect 中同步 setState
@@ -252,45 +254,46 @@ export function BottomSheetModal({
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(18, 24, 23, 0.46)',
-  },
-  kav: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: Palette.bgSurface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    width: '100%',
-    alignSelf: 'center',
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    elevation: 18,
-  },
-  handleZone: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 10,
-    paddingBottom: 2,
-  },
-  handleBar: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Palette.borderStrong,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    root: {
+      flex: 1,
+    },
+    backdrop: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: colors.backdrop,
+    },
+    kav: {
+      flex: 1,
+      justifyContent: 'flex-end',
+    },
+    sheet: {
+      backgroundColor: colors.bgSurface,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      width: '100%',
+      alignSelf: 'center',
+      overflow: 'hidden',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: -4 },
+      shadowOpacity: 0.16,
+      shadowRadius: 16,
+      elevation: 18,
+    },
+    handleZone: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingTop: 10,
+      paddingBottom: 2,
+    },
+    handleBar: {
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.borderStrong,
+    },
+  });

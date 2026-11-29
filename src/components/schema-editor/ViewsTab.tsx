@@ -1,8 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
 import { ALL_VIEW_TYPES, VIEW_TYPE_META } from '@/constants/schema-meta';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { FieldDef } from '@/schema/field-defs';
 import type { LibraryViewType } from '@/schema/view-dsl';
 import type { ViewDraftItem } from './config';
@@ -42,6 +43,9 @@ export function ViewsTab({
   onSelectRightBadgeKey,
   onToggleFooterMetric,
 }: ViewsTabProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   return (
     <ScrollView
       nestedScrollEnabled
@@ -60,14 +64,14 @@ export function ViewsTab({
           return (
             <View key={v.id ?? `${v.viewType}_${idx}`} style={styles.viewManageRow}>
               <View style={styles.viewTypeTag}>
-                <Feather name={meta.icon} size={13} color={Palette.brand} />
+                <Feather name={meta.icon} size={13} color={colors.brand} />
                 <Text style={styles.viewTypeTagText}>{meta.label}</Text>
               </View>
               <TextInput
                 value={v.name}
                 onChangeText={(txt) => onUpdateViewName(idx, txt)}
                 placeholder={meta.label}
-                placeholderTextColor={Palette.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 style={[styles.smallInput, styles.viewNameInput]}
               />
               <Pressable
@@ -76,7 +80,7 @@ export function ViewsTab({
                 hitSlop={4}
                 style={[styles.viewMiniBtn, idx === 0 && styles.metaChipDisabled]}
               >
-                <Feather name="arrow-up" size={13} color={Palette.inkSecondary} />
+                <Feather name="arrow-up" size={13} color={colors.inkSecondary} />
               </Pressable>
               <Pressable
                 disabled={idx === viewDrafts.length - 1}
@@ -87,7 +91,7 @@ export function ViewsTab({
                   idx === viewDrafts.length - 1 && styles.metaChipDisabled,
                 ]}
               >
-                <Feather name="arrow-down" size={13} color={Palette.inkSecondary} />
+                <Feather name="arrow-down" size={13} color={colors.inkSecondary} />
               </Pressable>
               {viewDrafts.length > 1 ? (
                 <Pressable
@@ -96,7 +100,7 @@ export function ViewsTab({
                   style={styles.viewMiniBtn}
                   accessibilityLabel="移除该视图"
                 >
-                  <Feather name="x" size={14} color={Palette.danger} />
+                  <Feather name="x" size={14} color={colors.danger} />
                 </Pressable>
               ) : null}
             </View>
@@ -113,8 +117,8 @@ export function ViewsTab({
                   onPress={() => onAddView(vt)}
                   style={({ pressed }) => [styles.addViewChip, pressed && { opacity: 0.72 }]}
                 >
-                  <Feather name="plus" size={12} color={Palette.brand} />
-                  <Feather name={VIEW_TYPE_META[vt].icon} size={12} color={Palette.brand} />
+                  <Feather name="plus" size={12} color={colors.brand} />
+                  <Feather name={VIEW_TYPE_META[vt].icon} size={12} color={colors.brand} />
                   <Text style={styles.addViewChipText}>{VIEW_TYPE_META[vt].label}</Text>
                 </Pressable>
               )
@@ -183,6 +187,8 @@ function SlotPickerRow({
   allowEmpty?: boolean;
   onSelect: (key: string) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.slotBlock}>
       <Text style={styles.subFieldHint}>{label}：</Text>
@@ -218,146 +224,147 @@ function SlotPickerRow({
   );
 }
 
-const styles = StyleSheet.create({
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    gap: 12,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-    marginTop: 4,
-  },
-  viewSectionHint: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  viewsManagerCard: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  viewManageRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  viewTypeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 9,
-    height: 36,
-    borderRadius: 9,
-  },
-  viewTypeTagText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  smallInput: {
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: Palette.inkPrimary,
-  },
-  viewNameInput: {
-    flex: 1,
-    height: 36,
-    paddingVertical: 0,
-  },
-  viewMiniBtn: {
-    width: 28,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  metaChipDisabled: {
-    opacity: 0.35,
-  },
-  addViewRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  addViewChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  addViewChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  cardDisplayBox: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 12,
-  },
-  slotBlock: {
-    gap: 6,
-  },
-  subFieldHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  typeChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  typeChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  typeChipActive: {
-    backgroundColor: Palette.brand,
-    borderColor: Palette.brand,
-  },
-  typeChipText: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    fontWeight: '600',
-  },
-  typeChipTextActive: {
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    scrollContent: {
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+      gap: 12,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 6,
+    },
+    sectionTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+      marginTop: 4,
+    },
+    viewSectionHint: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    viewsManagerCard: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 8,
+    },
+    viewManageRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    viewTypeTag: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 9,
+      height: 36,
+      borderRadius: 9,
+    },
+    viewTypeTagText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    smallInput: {
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      fontSize: 13,
+      color: colors.inkPrimary,
+    },
+    viewNameInput: {
+      flex: 1,
+      height: 36,
+      paddingVertical: 0,
+    },
+    viewMiniBtn: {
+      width: 28,
+      height: 32,
+      borderRadius: 8,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    metaChipDisabled: {
+      opacity: 0.35,
+    },
+    addViewRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+      paddingTop: 6,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    addViewChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    addViewChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    cardDisplayBox: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 12,
+    },
+    slotBlock: {
+      gap: 6,
+    },
+    subFieldHint: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    typeChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+    },
+    typeChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    typeChipActive: {
+      backgroundColor: colors.brand,
+      borderColor: colors.brand,
+    },
+    typeChipText: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      fontWeight: '600',
+    },
+    typeChipTextActive: {
+      color: colors.inkInverse,
+    },
+  });

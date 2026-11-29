@@ -14,7 +14,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InlineDatePicker, type InlineDatePreset } from '@/components/ui/InlineDatePicker';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { TimelinePostRecord } from '@/db/models';
 import {
   pickImageAsset,
@@ -47,6 +48,8 @@ export function TimelineEditModal({
   onSave,
   onUnlinkEntry,
 }: TimelineEditModalProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [cachedPost, setCachedPost] = useState<TimelinePostRecord | null>(post);
   if (post && post !== cachedPost) {
     setCachedPost(post);
@@ -67,7 +70,7 @@ export function TimelineEditModal({
             hitSlop={8}
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }]}
           >
-            <Feather name="x" size={20} color={Palette.inkSecondary} />
+            <Feather name="x" size={20} color={colors.inkSecondary} />
           </Pressable>
         </View>
       }
@@ -99,6 +102,8 @@ function TimelineEditBody({
   ) => void;
   onUnlinkEntry: (postId: string, entryId: string) => void;
 }) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const [narrative, setNarrative] = useState(() => post.narrative || post.rawInput);
   const [occurredDate, setOccurredDate] = useState(() => post.occurredDate);
@@ -185,7 +190,7 @@ function TimelineEditBody({
               if (errorMsg) setErrorMsg(null);
             }}
             placeholder="记录今天发生的事或此刻的心情..."
-            placeholderTextColor={Palette.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             multiline
             textAlignVertical="top"
             style={styles.textArea}
@@ -208,7 +213,7 @@ function TimelineEditBody({
                   pressed && { opacity: 0.72 },
                 ]}
               >
-                <Feather name="camera" size={12} color={Palette.brand} />
+                <Feather name="camera" size={12} color={colors.brand} />
                 <Text style={styles.cameraChipText}>拍照</Text>
               </Pressable>
             ) : null}
@@ -237,7 +242,7 @@ function TimelineEditBody({
                       pressed && { opacity: 0.75 },
                     ]}
                   >
-                    <Feather name="x" size={11} color={Palette.inkInverse} />
+                    <Feather name="x" size={11} color={colors.inkInverse} />
                   </Pressable>
                 </View>
               );
@@ -256,10 +261,10 @@ function TimelineEditBody({
                 ]}
               >
                 {pickingImage ? (
-                  <ActivityIndicator size="small" color={Palette.brand} />
+                  <ActivityIndicator size="small" color={colors.brand} />
                 ) : (
                   <>
-                    <Feather name="plus" size={18} color={Palette.brand} />
+                    <Feather name="plus" size={18} color={colors.brand} />
                     <Text style={styles.addImageText}>添加照片</Text>
                   </>
                 )}
@@ -297,7 +302,7 @@ function TimelineEditBody({
             </View>
             <View style={styles.linksList}>
               {post.links.map((link) => {
-                const tone = ToneMap[link.libraryColor] ?? ToneMap.teal;
+                const tone = tones[link.libraryColor] ?? tones.teal;
                 return (
                   <View key={link.id} style={styles.linkRow}>
                     <View style={[styles.linkIconWrap, { backgroundColor: tone.soft }]}>
@@ -321,7 +326,7 @@ function TimelineEditBody({
                       accessibilityLabel={`取消关联${link.entryTitle}`}
                       style={({ pressed }) => [styles.unlinkBtn, pressed && { opacity: 0.6 }]}
                     >
-                      <Feather name="x" size={15} color={Palette.inkMuted} />
+                      <Feather name="x" size={15} color={colors.inkMuted} />
                     </Pressable>
                   </View>
                 );
@@ -332,7 +337,7 @@ function TimelineEditBody({
 
         {errorMsg ? (
           <View style={styles.errorBox}>
-            <Feather name="alert-circle" size={14} color={Palette.danger} />
+            <Feather name="alert-circle" size={14} color={colors.danger} />
             <Text style={styles.errorText}>{errorMsg}</Text>
           </View>
         ) : null}
@@ -361,248 +366,249 @@ function TimelineEditBody({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scroll: {
-    maxHeight: 520,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 18,
-    gap: 16,
-  },
-  fieldGroup: {
-    gap: 8,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  textArea: {
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 112,
-    fontSize: 15,
-    lineHeight: 22,
-    color: Palette.inkPrimary,
-  },
-  imagesHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  cameraChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: Palette.brandSoft,
-  },
-  cameraChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  imagesStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingTop: 6,
-    paddingRight: 6,
-  },
-  imageItem: {
-    position: 'relative',
-  },
-  imageThumbWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: Palette.bgSubtle,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  imageThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  removeImgBtn: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 21,
-    height: 21,
-    borderRadius: 11,
-    backgroundColor: 'rgba(24, 26, 25, 0.84)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addImageTile: {
-    width: 72,
-    height: 72,
-    borderRadius: 12,
-    borderWidth: 1.2,
-    borderStyle: 'dashed',
-    borderColor: '#99D5C9',
-    backgroundColor: Palette.brandSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-  },
-  addImageText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  rawCard: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  rawText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: Palette.inkSecondary,
-  },
-  linksHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  unlinkHint: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  linksList: {
-    gap: 8,
-  },
-  linkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  linkIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  linkEmoji: {
-    fontSize: 16,
-  },
-  linkTextWrap: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
-  linkTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  linkMeta: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  unlinkBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.dangerSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  errorText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.danger,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-    backgroundColor: Palette.bgSurface,
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 13,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-  },
-  cancelBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  saveBtn: {
-    flex: 1.4,
-    paddingVertical: 12,
-    borderRadius: 13,
-    backgroundColor: Palette.brand,
-    alignItems: 'center',
-  },
-  saveBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 8,
+      paddingBottom: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    headerTitle: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    closeBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scroll: {
+      maxHeight: 520,
+    },
+    scrollContent: {
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      paddingBottom: 18,
+      gap: 16,
+    },
+    fieldGroup: {
+      gap: 8,
+    },
+    label: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    textArea: {
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      minHeight: 112,
+      fontSize: 15,
+      lineHeight: 22,
+      color: colors.inkPrimary,
+    },
+    imagesHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    cameraChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: colors.brandSoft,
+    },
+    cameraChipText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    imagesStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingTop: 6,
+      paddingRight: 6,
+    },
+    imageItem: {
+      position: 'relative',
+    },
+    imageThumbWrap: {
+      width: 72,
+      height: 72,
+      borderRadius: 12,
+      overflow: 'hidden',
+      backgroundColor: colors.bgSubtle,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    imageThumb: {
+      width: '100%',
+      height: '100%',
+    },
+    removeImgBtn: {
+      position: 'absolute',
+      top: -6,
+      right: -6,
+      width: 21,
+      height: 21,
+      borderRadius: 11,
+      backgroundColor: 'rgba(24, 26, 25, 0.84)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    addImageTile: {
+      width: 72,
+      height: 72,
+      borderRadius: 12,
+      borderWidth: 1.2,
+      borderStyle: 'dashed',
+      borderColor: colors.brandBorder,
+      backgroundColor: colors.brandSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 3,
+    },
+    addImageText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    rawCard: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    rawText: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.inkSecondary,
+    },
+    linksHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    unlinkHint: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    linksList: {
+      gap: 8,
+    },
+    linkRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    linkIconWrap: {
+      width: 32,
+      height: 32,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    linkEmoji: {
+      fontSize: 16,
+    },
+    linkTextWrap: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    linkTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    linkMeta: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    unlinkBtn: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.dangerSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    errorText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.danger,
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: 10,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+      backgroundColor: colors.bgSurface,
+    },
+    cancelBtn: {
+      flex: 1,
+      paddingVertical: 12,
+      borderRadius: 13,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+    },
+    cancelBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    saveBtn: {
+      flex: 1.4,
+      paddingVertical: 12,
+      borderRadius: 13,
+      backgroundColor: colors.brand,
+      alignItems: 'center',
+    },
+    saveBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

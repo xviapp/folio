@@ -14,8 +14,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { InlineDatePicker } from '@/components/ui/InlineDatePicker';
-import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useRepository } from '@/context/omni-context';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { readAtRevision, useRepository } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord } from '@/db/models';
 import { formatLocalDate } from '@/engine/date';
 import { evaluateFormula } from '@/engine/formula';
@@ -78,6 +79,8 @@ export function DynamicEntryFormModal({
   onClose,
   onSaved,
 }: DynamicEntryFormModalProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const sessionKey = `${library.slug}::${editingEntryId ?? 'new'}::${lockedRelation?.targetEntryId ?? ''}`;
 
   return (
@@ -96,7 +99,7 @@ export function DynamicEntryFormModal({
             hitSlop={8}
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }]}
           >
-            <Feather name="x" size={20} color={Palette.inkSecondary} />
+            <Feather name="x" size={20} color={colors.inkSecondary} />
           </Pressable>
         </View>
       }
@@ -124,6 +127,8 @@ function DynamicEntryFormBody({
   onClose,
   onSaved,
 }: Omit<DynamicEntryFormModalProps, 'visible'>) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { repo } = useRepository();
   const insets = useSafeAreaInsets();
   const [formValues, setFormValues] = useState<Record<string, unknown>>(() =>
@@ -131,7 +136,7 @@ function DynamicEntryFormBody({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const tone = ToneMap[library.color] ?? ToneMap.teal;
+  const tone = tones[library.color] ?? tones.teal;
 
   const setFieldVal = (key: string, val: unknown) => {
     setFormValues((prev) => ({ ...prev, [key]: val }));
@@ -182,7 +187,7 @@ function DynamicEntryFormBody({
 
         {lockedRelation ? (
           <View style={styles.lockedRelBanner}>
-            <Feather name="link-2" size={14} color={Palette.brand} />
+            <Feather name="link-2" size={14} color={colors.brand} />
             <Text style={styles.lockedRelText} numberOfLines={1}>
               归属记录：
               {lockedRelation.targetLibraryIcon ? `${lockedRelation.targetLibraryIcon} ` : ''}
@@ -223,7 +228,7 @@ function DynamicEntryFormBody({
             pressed && { opacity: 0.85, transform: [{ scale: 0.985 }] },
           ]}
         >
-          <Feather name="check" size={16} color={Palette.inkInverse} />
+          <Feather name="check" size={16} color={colors.inkInverse} />
           <Text style={styles.saveText}>{editingEntryId ? '保存修改' : '保存'}</Text>
         </Pressable>
       </View>
@@ -250,19 +255,25 @@ function FieldInputBlock({
   onChange: (val: unknown) => void;
   onPickImage: (fromCamera: boolean) => void;
 }) {
-  const { repo, libraries } = useRepository();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const { repo, libraries, revision } = useRepository();
   const [relSearch, setRelSearch] = useState('');
 
   const targetLibrary = useMemo(() => {
     if (field.type !== 'relation' || !field.relationConfig?.targetLibrarySlug) return null;
     const slug = field.relationConfig.targetLibrarySlug;
-    return libraries.find((l) => l.slug === slug) ?? repo?.getLibraryBySlug(slug) ?? null;
-  }, [field, libraries, repo]);
+    return (
+      libraries.find((l) => l.slug === slug) ??
+      readAtRevision(repo, revision, (r) => r.getLibraryBySlug(slug), null)
+    );
+  }, [field, libraries, repo, revision]);
 
   const relationCandidates = useMemo(() => {
-    if (field.type !== 'relation' || !field.relationConfig || !repo) return [];
-    return repo.listRelationCandidates(field.relationConfig.targetLibrarySlug);
-  }, [field, repo]);
+    if (field.type !== 'relation' || !field.relationConfig) return [];
+    const targetSlug = field.relationConfig.targetLibrarySlug;
+    return readAtRevision(repo, revision, (r) => r.listRelationCandidates(targetSlug), []);
+  }, [field, repo, revision]);
 
   const filteredRelationCandidates = useMemo(() => {
     const q = relSearch.trim().toLowerCase();
@@ -307,7 +318,7 @@ function FieldInputBlock({
           numberOfLines={field.multiline ? 4 : 1}
           textAlignVertical={field.multiline ? 'top' : 'center'}
           placeholder={field.placeholder || `请输入${field.label}`}
-          placeholderTextColor={Palette.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           style={[styles.textInput, field.multiline && styles.multilineInput]}
         />
       ) : null}
@@ -320,7 +331,7 @@ function FieldInputBlock({
             onChangeText={(txt) => onChange(txt)}
             keyboardType="decimal-pad"
             placeholder="0.00"
-            placeholderTextColor={Palette.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             style={styles.numInputInner}
           />
           {field.unit ? <Text style={styles.unitSuffix}>{field.unit}</Text> : null}
@@ -346,8 +357,8 @@ function FieldInputBlock({
                 style={[
                   styles.optPill,
                   active && {
-                    backgroundColor: opt.color || Palette.brand,
-                    borderColor: opt.color || Palette.brand,
+                    backgroundColor: opt.color || colors.brand,
+                    borderColor: opt.color || colors.brand,
                   },
                 ]}
               >
@@ -372,8 +383,8 @@ function FieldInputBlock({
                 style={[
                   styles.optPill,
                   active && {
-                    backgroundColor: opt.color || Palette.brand,
-                    borderColor: opt.color || Palette.brand,
+                    backgroundColor: opt.color || colors.brand,
+                    borderColor: opt.color || colors.brand,
                   },
                 ]}
               >
@@ -412,7 +423,7 @@ function FieldInputBlock({
           <Switch
             value={Boolean(value)}
             onValueChange={onChange}
-            trackColor={{ false: Palette.borderStrong, true: accentColor }}
+            trackColor={{ false: colors.borderStrong, true: accentColor }}
           />
           <Text style={styles.switchHint}>{value ? '已开启' : '未开启'}</Text>
         </View>
@@ -445,12 +456,12 @@ function FieldInputBlock({
               onPress={() => onPickImage(true)}
               style={({ pressed }) => [
                 styles.pickImgBtn,
-                { backgroundColor: Palette.bgSubtle },
+                { backgroundColor: colors.bgSubtle },
                 pressed && { opacity: 0.78 },
               ]}
             >
-              <Feather name="camera" size={15} color={Palette.inkPrimary} />
-              <Text style={[styles.pickImgText, { color: Palette.inkPrimary }]}>拍照</Text>
+              <Feather name="camera" size={15} color={colors.inkPrimary} />
+              <Text style={[styles.pickImgText, { color: colors.inkPrimary }]}>拍照</Text>
             </Pressable>
           ) : null}
           {value ? (
@@ -465,12 +476,12 @@ function FieldInputBlock({
         <View style={styles.relPickerWrap}>
           {relationCandidates.length > 6 ? (
             <View style={styles.relSearchBox}>
-              <Feather name="search" size={13} color={Palette.inkMuted} />
+              <Feather name="search" size={13} color={colors.inkMuted} />
               <TextInput
                 value={relSearch}
                 onChangeText={setRelSearch}
                 placeholder="筛选关联记录..."
-                placeholderTextColor={Palette.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 style={styles.relSearchInput}
               />
             </View>
@@ -509,7 +520,7 @@ function FieldInputBlock({
                     <Feather
                       name={active ? 'check-circle' : 'link'}
                       size={13}
-                      color={active ? Palette.inkInverse : accentColor}
+                      color={active ? colors.inkInverse : accentColor}
                     />
                     <Text style={[styles.optText, active && styles.optTextActive]} numberOfLines={1}>
                       {cand.title}
@@ -525,271 +536,272 @@ function FieldInputBlock({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  scrollArea: {
-    paddingHorizontal: 20,
-  },
-  scrollContent: {
-    paddingVertical: 16,
-    gap: 16,
-  },
-  errorBanner: {
-    backgroundColor: Palette.dangerSoft,
-    padding: 12,
-    borderRadius: 12,
-  },
-  errorText: {
-    color: Palette.danger,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  lockedRelBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  lockedRelText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  fieldGroup: {
-    gap: 8,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  reqStar: {
-    color: Palette.danger,
-  },
-  textInput: {
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 15,
-    color: Palette.inkPrimary,
-  },
-  multilineInput: {
-    minHeight: 104,
-    lineHeight: 22,
-    paddingTop: 12,
-  },
-  numInputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-  },
-  currencyPrefix: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-    marginRight: 6,
-  },
-  numInputInner: {
-    flex: 1,
-    paddingVertical: 11,
-    fontSize: 15,
-    color: Palette.inkPrimary,
-  },
-  unitSuffix: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-    marginLeft: 6,
-  },
-  relPickerWrap: {
-    gap: 8,
-  },
-  relSearchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  relSearchInput: {
-    flex: 1,
-    fontSize: 13,
-    color: Palette.inkPrimary,
-    paddingVertical: 0,
-  },
-  ratingHintText: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-    alignSelf: 'center',
-    marginLeft: 4,
-  },
-  optionsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  optPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Palette.borderStrong,
-    backgroundColor: Palette.bgSurface,
-  },
-  relOptionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: Palette.borderStrong,
-    backgroundColor: Palette.bgCanvas,
-    maxWidth: '100%',
-  },
-  optText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  optTextActive: {
-    color: Palette.inkInverse,
-  },
-  starsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  starBtn: {
-    padding: 4,
-  },
-  starIcon: {
-    fontSize: 28,
-    color: Palette.borderStrong,
-  },
-  starIconActive: {
-    color: '#D97706',
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  switchHint: {
-    fontSize: 13,
-    color: Palette.inkSecondary,
-  },
-  imagePickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  previewImg: {
-    width: 56,
-    height: 56,
-    borderRadius: 10,
-  },
-  pickImgBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  pickImgText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  clearImgBtn: {
-    padding: 8,
-  },
-  clearImgText: {
-    fontSize: 13,
-    color: Palette.danger,
-  },
-  readonlyBox: {
-    backgroundColor: Palette.bgSubtle,
-    padding: 12,
-    borderRadius: 12,
-    gap: 4,
-  },
-  readonlyHint: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-  },
-  formulaPreviewVal: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  saveBtn: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: Palette.brand,
-  },
-  saveText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    headerTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    closeBtn: {
+      padding: 4,
+    },
+    scrollArea: {
+      paddingHorizontal: 20,
+    },
+    scrollContent: {
+      paddingVertical: 16,
+      gap: 16,
+    },
+    errorBanner: {
+      backgroundColor: colors.dangerSoft,
+      padding: 12,
+      borderRadius: 12,
+    },
+    errorText: {
+      color: colors.danger,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    lockedRelBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+      borderRadius: 12,
+    },
+    lockedRelText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    fieldGroup: {
+      gap: 8,
+    },
+    fieldLabel: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    reqStar: {
+      color: colors.danger,
+    },
+    textInput: {
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      fontSize: 15,
+      color: colors.inkPrimary,
+    },
+    multilineInput: {
+      minHeight: 104,
+      lineHeight: 22,
+      paddingTop: 12,
+    },
+    numInputWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+    },
+    currencyPrefix: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      marginRight: 6,
+    },
+    numInputInner: {
+      flex: 1,
+      paddingVertical: 11,
+      fontSize: 15,
+      color: colors.inkPrimary,
+    },
+    unitSuffix: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkMuted,
+      marginLeft: 6,
+    },
+    relPickerWrap: {
+      gap: 8,
+    },
+    relSearchBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+    },
+    relSearchInput: {
+      flex: 1,
+      fontSize: 13,
+      color: colors.inkPrimary,
+      paddingVertical: 0,
+    },
+    ratingHintText: {
+      fontSize: 12,
+      color: colors.inkMuted,
+      alignSelf: 'center',
+      marginLeft: 4,
+    },
+    optionsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    optPill: {
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.bgSurface,
+    },
+    relOptionPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.bgCanvas,
+      maxWidth: '100%',
+    },
+    optText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    optTextActive: {
+      color: colors.inkInverse,
+    },
+    starsRow: {
+      flexDirection: 'row',
+      gap: 10,
+    },
+    starBtn: {
+      padding: 4,
+    },
+    starIcon: {
+      fontSize: 28,
+      color: colors.borderStrong,
+    },
+    starIconActive: {
+      color: '#D97706',
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    switchHint: {
+      fontSize: 13,
+      color: colors.inkSecondary,
+    },
+    imagePickerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    previewImg: {
+      width: 56,
+      height: 56,
+      borderRadius: 10,
+    },
+    pickImgBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 10,
+    },
+    pickImgText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    clearImgBtn: {
+      padding: 8,
+    },
+    clearImgText: {
+      fontSize: 13,
+      color: colors.danger,
+    },
+    readonlyBox: {
+      backgroundColor: colors.bgSubtle,
+      padding: 12,
+      borderRadius: 12,
+      gap: 4,
+    },
+    readonlyHint: {
+      fontSize: 12,
+      color: colors.inkMuted,
+    },
+    formulaPreviewVal: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: 12,
+      paddingHorizontal: 20,
+      paddingVertical: 14,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    cancelBtn: {
+      flex: 1,
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+    },
+    cancelText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    saveBtn: {
+      flex: 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: colors.brand,
+    },
+    saveText: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

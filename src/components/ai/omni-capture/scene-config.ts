@@ -20,14 +20,14 @@ const SETTINGS_ARCHITECT_EXAMPLES: QuickExample[] = [
   { tag: '新建分类', text: '帮我新建「宠物档案」和附属「疫苗医疗记录」，自动统计总花费' },
   { tag: '新增字段', text: '给「消费记录」新增「是否报销」开关字段，未报销时高亮提醒' },
   { tag: '调整视图', text: '给「物品与购物」开启画廊视图，方便按照片浏览所有物品' },
-  { tag: '丰富日记', text: '给「日记」新增「天气」单选字段，并在卡片摘要里一并展示' },
+  { tag: '丰富日记', text: '给「日记」新增「所在地点」文本字段，并开启画廊视图浏览照片' },
 ];
 
 /**
- * 弹窗仅保留两种专职角色：设置页结构定制师（architect）与数据分析师（analyst）
+ * 弹窗仅保留两种专职角色：专题/分类结构定制师（architect）与数据分析师（analyst）
  */
 export function resolveRoleForScene(scene: AssistantScene): AssistantRole {
-  return scene === 'settings' ? 'architect' : 'analyst';
+  return scene === 'stats' ? 'analyst' : 'architect';
 }
 
 export function getSceneHeaderConfig(

@@ -2,7 +2,8 @@ import Feather from '@expo/vector-icons/Feather';
 import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { TimelinePostRecord } from '@/db/models';
 import { getTimelinePostPreview } from './timeline-utils';
 
@@ -72,6 +73,8 @@ function DeleteWithCreatedEntriesModal({
   onCancel: () => void;
   onConfirm: (postId: string, deleteCreatedEntries: boolean) => void;
 }) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [deleteCreatedEntries, setDeleteCreatedEntries] = useState(false);
 
   return (
@@ -96,7 +99,7 @@ function DeleteWithCreatedEntriesModal({
             </Text>
             <View style={styles.chipsWrap}>
               {createdLinks.slice(0, 4).map((link) => {
-                const tone = ToneMap[link.libraryColor] ?? ToneMap.teal;
+                const tone = tones[link.libraryColor] ?? tones.teal;
                 return (
                   <View key={link.id} style={[styles.chip, { backgroundColor: tone.soft }]}>
                     <Text style={[styles.chipText, { color: tone.ink }]} numberOfLines={1}>
@@ -125,7 +128,7 @@ function DeleteWithCreatedEntriesModal({
               <Text
                 style={[
                   styles.toggleTitle,
-                  deleteCreatedEntries && { color: Palette.danger },
+                  deleteCreatedEntries && { color: colors.danger },
                 ]}
               >
                 同时删除这 {createdLinks.length} 条自动生成的专题记录
@@ -139,13 +142,13 @@ function DeleteWithCreatedEntriesModal({
             <Switch
               value={deleteCreatedEntries}
               onValueChange={setDeleteCreatedEntries}
-              trackColor={{ false: Palette.borderStrong, true: '#FDA4AF' }}
-              thumbColor={deleteCreatedEntries ? Palette.danger : Palette.bgSurface}
+              trackColor={{ false: colors.borderStrong, true: colors.dangerBorder }}
+              thumbColor={deleteCreatedEntries ? colors.danger : colors.bgSurface}
             />
           </Pressable>
 
           <View style={styles.reassureRow}>
-            <Feather name="shield" size={14} color={Palette.success} style={styles.reassureIcon} />
+            <Feather name="shield" size={14} color={colors.success} style={styles.reassureIcon} />
             <Text style={styles.reassureText}>
               {referencedLinks.length > 0
                 ? `安全保障：此动态引用的 ${referencedLinks.length} 条已有专题记录（如书架上的书籍或既有物品）绝不会被删除。`
@@ -177,151 +180,152 @@ function DeleteWithCreatedEntriesModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(18, 24, 23, 0.46)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  dialog: {
-    width: '100%',
-    maxWidth: 400,
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 22,
-    padding: 20,
-    gap: 12,
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  summary: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-    lineHeight: 20,
-  },
-  createdListBox: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 13,
-    padding: 11,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 7,
-  },
-  createdListLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  chip: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    maxWidth: '100%',
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  moreChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSubtle,
-  },
-  moreChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-  },
-  toggleCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: 14,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  toggleCardDanger: {
-    backgroundColor: '#FFF5F6',
-    borderColor: '#FECDD3',
-  },
-  toggleTextWrap: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
-  toggleTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-    lineHeight: 18,
-  },
-  toggleSub: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-    lineHeight: 16,
-  },
-  reassureRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    backgroundColor: '#F3FAF7',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  reassureIcon: {
-    marginTop: 2,
-    flexShrink: 0,
-  },
-  reassureText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 17,
-    color: Palette.success,
-    fontWeight: '600',
-  },
-  btns: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 2,
-  },
-  cancelBtn: {
-    flex: 0.85,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-  },
-  cancelText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  okBtn: {
-    flex: 1.35,
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    backgroundColor: Palette.danger,
-    alignItems: 'center',
-  },
-  okText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.backdrop,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 20,
+    },
+    dialog: {
+      width: '100%',
+      maxWidth: 400,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 22,
+      padding: 20,
+      gap: 12,
+    },
+    title: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    summary: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+      lineHeight: 20,
+    },
+    createdListBox: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 13,
+      padding: 11,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 7,
+    },
+    createdListLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    chipsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    chip: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      maxWidth: '100%',
+    },
+    chipText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    moreChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: colors.bgSubtle,
+    },
+    moreChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkMuted,
+    },
+    toggleCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 11,
+      borderRadius: 14,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    toggleCardDanger: {
+      backgroundColor: colors.dangerSurface,
+      borderColor: colors.dangerBorder,
+    },
+    toggleTextWrap: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    toggleTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+      lineHeight: 18,
+    },
+    toggleSub: {
+      fontSize: 11,
+      color: colors.inkMuted,
+      lineHeight: 16,
+    },
+    reassureRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      backgroundColor: colors.successSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 10,
+    },
+    reassureIcon: {
+      marginTop: 2,
+      flexShrink: 0,
+    },
+    reassureText: {
+      flex: 1,
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.success,
+      fontWeight: '600',
+    },
+    btns: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 2,
+    },
+    cancelBtn: {
+      flex: 0.85,
+      paddingVertical: 11,
+      borderRadius: 12,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+    },
+    cancelText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    okBtn: {
+      flex: 1.35,
+      paddingVertical: 11,
+      paddingHorizontal: 10,
+      borderRadius: 12,
+      backgroundColor: colors.danger,
+      alignItems: 'center',
+    },
+    okText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

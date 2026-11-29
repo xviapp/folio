@@ -7,10 +7,12 @@ import {
   LayoutAnimation,
   Pressable,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SqlWidgetCard } from '@/components/charts/SqlWidgetCard';
@@ -21,15 +23,22 @@ import {
   DynamicEntryCard,
   DynamicGalleryView,
 } from '@/components/dynamic-renderer/DynamicViews';
+import { SchemaEditorModal } from '@/components/dynamic-renderer/SchemaEditorModal';
 import { ContentTransitionView } from '@/components/ui/ContentTransitionView';
 import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
 import {
   type SegmentedTabOption,
   SlidingSegmentedBar,
 } from '@/components/ui/SlidingSegmentedBar';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens, TonePaletteMap } from '@/constants/design-tokens';
 import { VIEW_TYPE_META } from '@/constants/schema-meta';
-import { useOmniModalActions, useRepository, useWidgetRevision } from '@/context/omni-context';
+import {
+  readAtRevision,
+  useOmniModalActions,
+  useRepository,
+  useWidgetRevision,
+} from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { HydratedEntry, LibraryViewRecord } from '@/db/models';
 import {
   filterAndSortLibraryEntries,
@@ -58,22 +67,24 @@ function LibraryStatsTabPage({
   onOpenCustomize,
 }: {
   librarySlug: string;
-  tone: (typeof ToneMap)['teal'];
+  tone: TonePaletteMap['teal'];
   shouldLoad: boolean;
   paused: boolean;
   bottomInset: number;
-  pageStyle: { width: number } | typeof styles.singlePage;
+  pageStyle: StyleProp<ViewStyle>;
   onOpenCustomize: () => void;
 }) {
   const { repo } = useRepository();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const widgetRevision = useWidgetRevision();
   const [manageMode, setManageMode] = useState(false);
 
   const designedStatsWidgets = useMemo(
     () =>
-      !repo || widgetRevision < 0 || !shouldLoad
-        ? []
-        : repo.listWidgetsForLibrary(librarySlug),
+      shouldLoad
+        ? readAtRevision(repo, widgetRevision, (r) => r.listWidgetsForLibrary(librarySlug), [])
+        : [],
     [repo, widgetRevision, librarySlug, shouldLoad]
   );
 
@@ -125,7 +136,7 @@ function LibraryStatsTabPage({
               <Feather
                 name={effectiveManageMode ? 'check' : 'edit-2'}
                 size={12}
-                color={effectiveManageMode ? Palette.inkInverse : Palette.inkSecondary}
+                color={effectiveManageMode ? colors.inkInverse : colors.inkSecondary}
               />
               <Text
                 style={[
@@ -181,6 +192,8 @@ export default function LibraryWorkspaceScreen() {
   const insets = useSafeAreaInsets();
   const { repo, revision } = useRepository();
   const { openOmniCapture } = useOmniModalActions();
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const slugStr = slug ? String(slug) : '';
   const [activeTabIndex, setActiveTabIndex] = useState(0);
@@ -189,9 +202,12 @@ export default function LibraryWorkspaceScreen() {
   const [selectedFilter, setSelectedFilter] = useState<LibraryFilterSelection | null>(null);
   const [sortMode, setSortMode] = useState<LibrarySortModeId>('view_default');
   const [entryModalOpen, setEntryModalOpen] = useState(false);
+  const [schemaModalOpen, setSchemaModalOpen] = useState(false);
+  const [schemaParentSlug, setSchemaParentSlug] = useState<string | null>(null);
 
   const library = useMemo(
-    () => (!repo || revision < 0 || !slugStr ? null : repo.getLibraryBySlug(slugStr)),
+    () =>
+      slugStr ? readAtRevision(repo, revision, (r) => r.getLibraryBySlug(slugStr), null) : null,
     [repo, revision, slugStr]
   );
 
@@ -236,9 +252,14 @@ export default function LibraryWorkspaceScreen() {
 
   const rawEntries = useMemo(
     () =>
-      !repo || revision < 0 || !library
-        ? []
-        : repo.listHydratedEntries(library.slug, searchText),
+      library
+        ? readAtRevision(
+            repo,
+            revision,
+            (r) => r.listHydratedEntries(library.slug, searchText),
+            []
+          )
+        : [],
     [repo, revision, library, searchText]
   );
 
@@ -282,21 +303,32 @@ export default function LibraryWorkspaceScreen() {
 
   const rootParent = useMemo(
     () =>
-      !repo || revision < 0 || !library
-        ? null
-        : library.parentLibrarySlug
-          ? repo.getLibraryBySlug(library.parentLibrarySlug)
-          : library,
+      library
+        ? library.parentLibrarySlug
+          ? readAtRevision(
+              repo,
+              revision,
+              (r) => r.getLibraryBySlug(library.parentLibrarySlug!),
+              null
+            )
+          : library
+        : null,
     [repo, revision, library]
   );
 
   const childLibraries = useMemo(
     () =>
-      !repo || revision < 0 || !rootParent
-        ? []
-        : repo
-            .listChildLibraries(rootParent.slug)
-            .filter((child) => child.isEnabled || child.slug === library?.slug),
+      rootParent
+        ? readAtRevision(
+            repo,
+            revision,
+            (r) =>
+              r
+                .listChildLibraries(rootParent.slug)
+                .filter((child) => child.isEnabled || child.slug === library?.slug),
+            []
+          )
+        : [],
     [repo, revision, rootParent, library?.slug]
   );
 
@@ -350,7 +382,7 @@ export default function LibraryWorkspaceScreen() {
     );
   }
 
-  const tone = ToneMap[library.color] ?? ToneMap.teal;
+  const tone = tones[library.color] ?? tones.teal;
   const showFilterSortBar =
     Boolean(primaryFilterField?.options?.length) || rawEntries.length > 1;
   const isCurrentStats = currentView?.viewType === 'stats';
@@ -367,7 +399,7 @@ export default function LibraryWorkspaceScreen() {
 
   const renderEmptyFilterCard = () => (
     <View style={styles.emptyFilterCard}>
-      <Feather name="filter" size={18} color={Palette.inkMuted} />
+      <Feather name="filter" size={18} color={colors.inkMuted} />
       <Text style={styles.emptyFilterTitle}>没有符合条件的记录</Text>
       <Pressable
         onPress={handleClearFilters}
@@ -459,7 +491,7 @@ export default function LibraryWorkspaceScreen() {
             <Feather
               name={activeSortInfo.direction === 'asc' ? 'arrow-up' : 'arrow-down'}
               size={12}
-              color={!activeSortInfo.isDefault ? tone.ink : Palette.inkSecondary}
+              color={!activeSortInfo.isDefault ? tone.ink : colors.inkSecondary}
             />
             <Text
               numberOfLines={1}
@@ -582,7 +614,7 @@ export default function LibraryWorkspaceScreen() {
             style={({ pressed }) => [styles.iconCircle, pressed && styles.pressedScale]}
             accessibilityLabel="返回"
           >
-            <Feather name="arrow-left" size={19} color={Palette.inkPrimary} />
+            <Feather name="arrow-left" size={19} color={colors.inkPrimary} />
           </Pressable>
 
           <View style={styles.titleCenter}>
@@ -609,11 +641,24 @@ export default function LibraryWorkspaceScreen() {
             <Feather
               name="search"
               size={17}
-              color={searchOpen || searchText ? tone.solid : Palette.inkPrimary}
+              color={searchOpen || searchText ? tone.solid : colors.inkPrimary}
             />
             {searchText && !searchOpen ? (
               <View style={[styles.searchActiveDot, { backgroundColor: tone.solid }]} />
             ) : null}
+          </Pressable>
+
+          <Pressable
+            id="btn-library-configure-schema"
+            onPress={() => {
+              setSchemaParentSlug(null);
+              setSchemaModalOpen(true);
+            }}
+            hitSlop={6}
+            style={({ pressed }) => [styles.iconCircle, pressed && styles.pressedScale]}
+            accessibilityLabel={`配置 ${library.name} 字段与视图`}
+          >
+            <Feather name="sliders" size={16} color={colors.inkPrimary} />
           </Pressable>
 
           <Pressable
@@ -624,7 +669,7 @@ export default function LibraryWorkspaceScreen() {
               pressed && styles.pressedScale,
             ]}
           >
-            <Feather name="plus" size={16} color={Palette.inkInverse} />
+            <Feather name="plus" size={16} color={colors.inkInverse} />
             <Text style={styles.addBtnText}>记一条</Text>
           </Pressable>
         </View>
@@ -632,18 +677,18 @@ export default function LibraryWorkspaceScreen() {
         {searchOpen ? (
           <View style={styles.topSearchWrap}>
             <View style={styles.searchBox}>
-              <Feather name="search" size={15} color={Palette.inkMuted} />
+              <Feather name="search" size={15} color={colors.inkMuted} />
               <TextInput
                 value={searchText}
                 onChangeText={setSearchText}
                 autoFocus
                 placeholder={`在「${library.name}」中搜索...`}
-                placeholderTextColor={Palette.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 style={styles.searchInput}
               />
               {searchText ? (
                 <Pressable hitSlop={8} onPress={() => setSearchText('')}>
-                  <Feather name="x-circle" size={16} color={Palette.inkMuted} />
+                  <Feather name="x-circle" size={16} color={colors.inkMuted} />
                 </Pressable>
               ) : null}
             </View>
@@ -661,7 +706,7 @@ export default function LibraryWorkspaceScreen() {
             >
               {familyLibraries.map((item, idx) => {
                 const active = item.slug === library.slug;
-                const itemTone = ToneMap[item.color] ?? ToneMap.teal;
+                const itemTone = tones[item.color] ?? tones.teal;
                 return (
                   <Pressable
                     key={item.id}
@@ -730,13 +775,15 @@ export default function LibraryWorkspaceScreen() {
 
       {isCurrentStats ? (
         <FloatingAssistantButton
+          label="问数据"
           accessibilityLabel="针对本专题问数据或定制图表"
-          icon="bar-chart-2"
-          iconSize={23}
+          voiceAccessibilityLabel="语音针对本专题问数据"
+          icon="zap"
+          iconSize={15}
           backgroundColor={tone.solid}
           bottomOffset={Math.max(insets.bottom, 16) + 8}
           onPress={() => openOmniCapture(library.slug, 'text', 'stats')}
-          onLongPress={() => openOmniCapture(library.slug, 'voice', 'stats')}
+          onVoicePress={() => openOmniCapture(library.slug, 'voice', 'stats')}
         />
       ) : null}
 
@@ -745,315 +792,340 @@ export default function LibraryWorkspaceScreen() {
         library={library}
         onClose={() => setEntryModalOpen(false)}
       />
+
+      <SchemaEditorModal
+        visible={schemaModalOpen}
+        existingLibrary={schemaParentSlug ? null : library}
+        defaultParentSlug={schemaParentSlug}
+        onCreateSubLibrary={(parentSlug) => {
+          setSchemaParentSlug(parentSlug);
+          setSchemaModalOpen(true);
+        }}
+        onClose={() => {
+          setSchemaModalOpen(false);
+          setSchemaParentSlug(null);
+        }}
+        onSaved={(savedSlug) => {
+          if (savedSlug && savedSlug !== library.slug) {
+            handleSwitchFamilyLibrary(savedSlug);
+          }
+        }}
+        onDeleted={() => {
+          setSchemaModalOpen(false);
+          setSchemaParentSlug(null);
+          nav.replace('/(tabs)/topics' as Href);
+        }}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-  },
-  topNavOuter: {
-    width: '100%',
-    backgroundColor: Palette.bgSurface,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  topNav: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  topSearchWrap: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-  },
-  searchActiveDot: {
-    position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  stickyControls: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 8,
-  },
-  pagerWrap: {
-    flex: 1,
-  },
-  pager: {
-    flex: 1,
-  },
-  singlePage: {
-    flex: 1,
-  },
-  pageContent: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-  },
-  filterSortRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
-  },
-  filterChipsScroll: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  filterChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  filterCountHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  sortPillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    flexShrink: 0,
-  },
-  sortPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-    maxWidth: 86,
-  },
-  pressedScale: {
-    opacity: 0.78,
-    transform: [{ scale: 0.95 }],
-  },
-  pressedSoft: {
-    opacity: 0.72,
-  },
-  iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  titleCenter: {
-    flex: 1,
-  },
-  navTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  navMeta: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 999,
-  },
-  addBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  familyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  familyChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  familyChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.bgCanvas,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: Palette.inkPrimary,
-    paddingVertical: 0,
-  },
-  statsWrap: {
-    gap: 12,
-  },
-  statsActionBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 2,
-  },
-  statsHintText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  statsManageBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  statsManageBtnActive: {
-    backgroundColor: Palette.inkPrimary,
-    borderColor: Palette.inkPrimary,
-  },
-  statsManageBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  statsManageBtnTextActive: {
-    color: Palette.inkInverse,
-  },
-  emptyFilterCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 26,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    gap: 10,
-  },
-  emptyFilterTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  clearFilterBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 999,
-  },
-  clearFilterBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  emptyStatsCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 26,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    gap: 10,
-  },
-  emptyStatsIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyStatsDesc: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  emptyStatsBtn: {
-    marginTop: 4,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-  },
-  emptyStatsBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  kpiRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 10,
-  },
-  notFoundBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  notFoundTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  backHomeBtn: {
-    backgroundColor: Palette.brand,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  backHomeText: {
-    color: Palette.inkInverse,
-    fontWeight: '700',
-  },
-});
+const createStyles = ({ colors, isDark }: ThemeTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+    },
+    topNavOuter: {
+      width: '100%',
+      backgroundColor: colors.bgSurface,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    topNav: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    topSearchWrap: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingBottom: 10,
+    },
+    searchActiveDot: {
+      position: 'absolute',
+      top: 7,
+      right: 7,
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+    },
+    stickyControls: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: 6,
+      gap: 8,
+    },
+    pagerWrap: {
+      flex: 1,
+    },
+    pager: {
+      flex: 1,
+    },
+    singlePage: {
+      flex: 1,
+    },
+    pageContent: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingTop: 8,
+    },
+    filterSortRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 4,
+    },
+    filterChipsScroll: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    filterChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    filterChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    filterCountHint: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    sortPillBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      flexShrink: 0,
+    },
+    sortPillText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      maxWidth: 86,
+    },
+    pressedScale: {
+      opacity: 0.78,
+      transform: [{ scale: 0.95 }],
+    },
+    pressedSoft: {
+      opacity: 0.72,
+    },
+    iconCircle: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
+    },
+    titleCenter: {
+      flex: 1,
+    },
+    navTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    navMeta: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    addBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      borderRadius: 999,
+    },
+    addBtnText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    familyBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 2,
+    },
+    familyChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    familyChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    searchBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.bgCanvas,
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    searchInput: {
+      flex: 1,
+      fontSize: 14,
+      color: colors.inkPrimary,
+      paddingVertical: 0,
+    },
+    statsWrap: {
+      gap: 12,
+    },
+    statsActionBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 2,
+    },
+    statsHintText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    statsManageBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    statsManageBtnActive: {
+      backgroundColor: isDark ? colors.brand : colors.inkPrimary,
+      borderColor: isDark ? colors.brand : colors.inkPrimary,
+    },
+    statsManageBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    statsManageBtnTextActive: {
+      color: colors.inkInverse,
+    },
+    emptyFilterCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      padding: 26,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      gap: 10,
+    },
+    emptyFilterTitle: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    clearFilterBtn: {
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderRadius: 999,
+    },
+    clearFilterBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    emptyStatsCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 26,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      gap: 10,
+    },
+    emptyStatsIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emptyStatsDesc: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      textAlign: 'center',
+      lineHeight: 19,
+    },
+    emptyStatsBtn: {
+      marginTop: 4,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+      borderRadius: 999,
+    },
+    emptyStatsBtnText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    kpiRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      rowGap: 10,
+    },
+    notFoundBox: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    notFoundTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    backHomeBtn: {
+      backgroundColor: colors.brand,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 12,
+    },
+    backHomeText: {
+      color: colors.inkInverse,
+      fontWeight: '700',
+    },
+  });

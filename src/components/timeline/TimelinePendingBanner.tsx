@@ -1,7 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 
 export interface TimelinePendingBannerProps {
   pendingCount: number;
@@ -26,6 +27,8 @@ export function TimelinePendingBanner({
   onOrganizeAll,
   onOpenSettings,
 }: TimelinePendingBannerProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const showFailedOnly = pendingCount === 0 && failedCount > 0;
   if (pendingCount <= 0 && failedCount <= 0 && !batchOrganizing) {
     return null;
@@ -77,11 +80,11 @@ export function TimelinePendingBanner({
             <Feather
               name={showFailedOnly ? 'alert-circle' : 'clock'}
               size={14}
-              color={showFailedOnly ? Palette.danger : Palette.warning}
+              color={showFailedOnly ? colors.danger : colors.warning}
             />
           </View>
           <View style={styles.textBlock}>
-            <Text style={[styles.offlineText, showFailedOnly && { color: Palette.danger }]}>
+            <Text style={[styles.offlineText, showFailedOnly && { color: colors.danger }]}>
               {offlineTitle}
             </Text>
             {isFilterActive ? (
@@ -102,13 +105,13 @@ export function TimelinePendingBanner({
             pressed && { opacity: 0.78 },
           ]}
         >
-          <Text style={[styles.settingsBtnText, showFailedOnly && { color: Palette.danger }]}>
+          <Text style={[styles.settingsBtnText, showFailedOnly && { color: colors.danger }]}>
             去设置
           </Text>
           <Feather
             name="chevron-right"
             size={13}
-            color={showFailedOnly ? Palette.danger : Palette.warning}
+            color={showFailedOnly ? colors.danger : colors.warning}
           />
         </Pressable>
       </Pressable>
@@ -147,12 +150,12 @@ export function TimelinePendingBanner({
           ]}
         >
           {batchOrganizing ? (
-            <ActivityIndicator size="small" color={Palette.brand} />
+            <ActivityIndicator size="small" color={colors.brand} />
           ) : (
             <Feather
               name={showFailedOnly ? 'alert-circle' : 'zap'}
               size={14}
-              color={showFailedOnly ? Palette.danger : Palette.brand}
+              color={showFailedOnly ? colors.danger : colors.brand}
             />
           )}
         </View>
@@ -160,7 +163,7 @@ export function TimelinePendingBanner({
           <Text
             style={[
               styles.readyTitle,
-              showFailedOnly && !batchOrganizing && { color: Palette.danger },
+              showFailedOnly && !batchOrganizing && { color: colors.danger },
             ]}
           >
             {batchOrganizing
@@ -195,7 +198,7 @@ export function TimelinePendingBanner({
         ]}
       >
         {batchOrganizing ? (
-          <ActivityIndicator size="small" color={Palette.inkInverse} />
+          <ActivityIndicator size="small" color={colors.inkInverse} />
         ) : null}
         <Text style={styles.organizeBtnText}>
           {batchOrganizing
@@ -209,123 +212,124 @@ export function TimelinePendingBanner({
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  bannerReady: {
-    backgroundColor: Palette.brandSoft,
-    borderColor: '#CBE6E0',
-  },
-  bannerReadyActive: {
-    borderColor: Palette.brand,
-  },
-  bannerOffline: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
-  bannerOfflineActive: {
-    borderColor: Palette.warning,
-  },
-  bannerFailed: {
-    backgroundColor: '#FFF5F6',
-    borderColor: '#FECDD3',
-  },
-  bannerFailedActive: {
-    borderColor: Palette.danger,
-  },
-  leftRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    minWidth: 0,
-  },
-  iconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  iconWrapReady: {
-    backgroundColor: 'rgba(15, 118, 110, 0.12)',
-  },
-  iconWrapOffline: {
-    backgroundColor: Palette.warningSoft,
-  },
-  iconWrapFailed: {
-    backgroundColor: Palette.dangerSoft,
-  },
-  textBlock: {
-    flex: 1,
-    gap: 1,
-    minWidth: 0,
-  },
-  readyTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.brandHover,
-    lineHeight: 18,
-  },
-  subHint: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: Palette.inkSecondary,
-  },
-  offlineText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.warning,
-    lineHeight: 17,
-  },
-  organizeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Palette.brand,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    flexShrink: 0,
-  },
-  organizeBtnFailed: {
-    backgroundColor: Palette.danger,
-  },
-  organizeBtnDisabled: {
-    opacity: 0.78,
-  },
-  organizeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  settingsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    backgroundColor: Palette.bgSurface,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#F5D08A',
-    flexShrink: 0,
-  },
-  settingsBtnFailed: {
-    borderColor: '#FDA4AF',
-  },
-  settingsBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.warning,
-  },
-});
+const createStyles = ({ colors, isDark }: ThemeTokens) =>
+  StyleSheet.create({
+    banner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+      borderRadius: 16,
+      borderWidth: 1,
+    },
+    bannerReady: {
+      backgroundColor: colors.brandSoft,
+      borderColor: colors.brandBorder,
+    },
+    bannerReadyActive: {
+      borderColor: colors.brand,
+    },
+    bannerOffline: {
+      backgroundColor: colors.warningSurface,
+      borderColor: colors.warningBorder,
+    },
+    bannerOfflineActive: {
+      borderColor: colors.warning,
+    },
+    bannerFailed: {
+      backgroundColor: colors.dangerSurface,
+      borderColor: colors.dangerBorder,
+    },
+    bannerFailedActive: {
+      borderColor: colors.danger,
+    },
+    leftRow: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      minWidth: 0,
+    },
+    iconWrap: {
+      width: 28,
+      height: 28,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    iconWrapReady: {
+      backgroundColor: isDark ? 'rgba(94, 234, 212, 0.14)' : 'rgba(15, 118, 110, 0.12)',
+    },
+    iconWrapOffline: {
+      backgroundColor: colors.warningSoft,
+    },
+    iconWrapFailed: {
+      backgroundColor: colors.dangerSoft,
+    },
+    textBlock: {
+      flex: 1,
+      gap: 1,
+      minWidth: 0,
+    },
+    readyTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.brandHover,
+      lineHeight: 18,
+    },
+    subHint: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: colors.inkSecondary,
+    },
+    offlineText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.warning,
+      lineHeight: 17,
+    },
+    organizeBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.brand,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      flexShrink: 0,
+    },
+    organizeBtnFailed: {
+      backgroundColor: colors.danger,
+    },
+    organizeBtnDisabled: {
+      opacity: 0.78,
+    },
+    organizeBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    settingsBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      backgroundColor: colors.bgSurface,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+      flexShrink: 0,
+    },
+    settingsBtnFailed: {
+      borderColor: colors.dangerBorder,
+    },
+    settingsBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.warning,
+    },
+  });

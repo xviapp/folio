@@ -26,10 +26,10 @@ import {
 } from './schemas';
 import { getAiPreferences } from './settings-store';
 
-export type AssistantScene = 'stats' | 'settings';
+export type AssistantScene = 'stats' | 'topics' | 'settings';
 
 /**
- * 1. AI 建筑师（Architect Agent，仅在设置页分类定制入口使用）
+ * 1. AI 建筑师（Architect Agent，用于专题页定制胶囊、分类管理与分类结构设置）
  */
 export async function runArchitectAgent(
   repo: OmniRepository,
@@ -132,6 +132,7 @@ export async function runTimelineOrganizeAgent(
   repo: OmniRepository,
   params: {
     text: string;
+    currentNarrative?: string;
     imageBase64DataUrl?: string;
     occurredDateHint?: string;
     excludeCatalogEntryIds?: readonly string[];
@@ -185,8 +186,13 @@ export async function runTimelineOrganizeAgent(
   const dateHintLine = params.occurredDateHint?.trim()
     ? `\n动态默认日期: ${params.occurredDateHint.trim()}`
     : '';
+  const currentNarrativeTrimmed = params.currentNarrative?.trim() ?? '';
+  const currentNarrativeLine =
+    currentNarrativeTrimmed && currentNarrativeTrimmed !== params.text.trim()
+      ? `\n当前正文（若与原始记录存在金额/日期/内容等事实差异，说明用户已手动订正，请以当前正文事实为准；若原始记录包含尚未归类的细节可一并补充）: ${currentNarrativeTrimmed}`
+      : '';
 
-  const promptBody = `今天日期（本地时区）: ${todayStr}${dateHintLine}\n\n${catalog}\n\n用户原始记录: ${params.text.trim() || '（用户仅上传了照片，请结合图片内容整理自然语言描述并提取可归类记录）'}${webContext}`;
+  const promptBody = `今天日期（本地时区）: ${todayStr}${dateHintLine}\n\n${catalog}\n\n用户原始记录: ${params.text.trim() || '（用户仅上传了照片，请结合图片内容整理自然语言描述并提取可归类记录）'}${currentNarrativeLine}${webContext}`;
 
   const userContent: string | ChatContentBlock[] = params.imageBase64DataUrl
     ? [

@@ -975,6 +975,8 @@ describe('5. organizePendingTimelinePosts batch flow & foreground de-architect c
     assert.equal(getRoleSafetyHint('analyst'), '仅只读查询本地记录，不会改动数据');
 
     assert.equal(resolveRoleForScene('settings'), 'architect');
+    assert.equal(resolveRoleForScene('topics'), 'architect');
+    assert.equal(getSceneHeaderConfig('topics').roleBadge, '分类结构定制师');
     assert.equal(getSceneHeaderConfig('settings').roleBadge, '分类结构定制师');
     assert.equal(getSceneHeaderConfig('settings', billsLib).title, `定制分类 · ${billsLib.name}`);
     assert.equal(getPrimarySendLabel('architect'), '生成方案');
@@ -1165,5 +1167,165 @@ describe('6. Enabled-only AI Analyst catalog, compact Architect prompt & streaml
     const readingLogsLib = libMap.get('reading_logs')!;
     const resolvedPayload = resolveDraftDataForCommit(normalized[1], readingLogsLib, priorTargets);
     assert.deepEqual(resolvedPayload.book, ['ent_new_book_1']);
+  });
+});
+
+describe('日常记录正文编辑与并发整理保护 (Edit Narrative & In-Flight Organize Guard)', () => {
+  it('按日期分页查询在修改正文后立即返回最新 narrative，且递增订阅版本号', () => {
+    const { repo } = createSeededRepo();
+    let revision = 0;
+    const unsub = repo.subscribe(() => {
+      revision += 1;
+    });
+
+    const postId = repo.createTimelinePost({
+      rawInput: '晚上吃了豚骨拉面',
+      narrative: '晚上吃了豚骨拉面',
+      occurredDate: '2026-11-29',
+      status: 'organized',
+      source: 'timeline',
+    });
+
+    const beforeEdit = repo.listTimelinePosts({ occurredDate: '2026-11-29', limit: 200 });
+    assert.equal(beforeEdit.find((p) => p.id === postId)?.narrative, '晚上吃了豚骨拉面');
+    const revBefore = revision;
+
+    repo.updateTimelinePost(postId, {
+      narrative: '晚上吃了豚骨拉面，加了一颗溏心蛋',
+      occurredDate: '2026-11-29',
+      images: [],
+    });
+
+    assert.ok(revision > revBefore, '修改正文后必须触发订阅通知并递增版本号');
+    const afterEdit = repo.listTimelinePosts({ occurredDate: '2026-11-29', limit: 200 });
+    assert.equal(
+      afterEdit.find((p) => p.id === postId)?.narrative,
+      '晚上吃了豚骨拉面，加了一颗溏心蛋'
+    );
+    unsub();
+  });
+
+  it('AI 后台整理进行中若用户手动编辑了正文与日期，落库时保留用户手动修改而不被旧 AI 结果覆盖', async () => {
+    const { repo } = createSeededRepo();
+    const postId = repo.createTimelinePost({
+      rawInput: '午饭简餐 28 元',
+      narrative: '午饭简餐 28 元',
+      occurredDate: '2026-11-29',
+      status: 'pending',
+      source: 'timeline',
+    });
+
+    const outcome = await organizeTimelinePost(repo, postId, {
+      hasApiKeyOverride: true,
+      aiRunner: async () => {
+        // 模拟 AI 请求飞行途中，用户在弹窗中手动改了正文和发生日期并点击保存
+        repo.updateTimelinePost(postId, {
+          narrative: '午饭和同事吃轻食沙拉 28 元',
+          occurredDate: '2026-11-28',
+          images: [],
+        });
+
+        return {
+          narrative: 'AI 根据旧输入润色的午饭简餐 28 元',
+          occurredDate: '2026-11-29',
+          assistantNote: '已归类到账单',
+          referencedEntryIds: [],
+          drafts: [
+            {
+              librarySlug: 'daily_bills',
+              reason: '餐饮支出',
+              data: {
+                title: '午饭简餐',
+                amount: 28,
+                category: '餐饮美食',
+                spent_at: '2026-11-29',
+              },
+            },
+          ],
+        };
+      },
+    });
+
+    assert.equal(outcome.ok, true);
+    if (outcome.ok) {
+      // 用户在飞行途中手动修改了日期，不视作 AI 跨日迁移
+      assert.equal(outcome.movedToDate, null);
+      assert.equal(outcome.occurredDate, '2026-11-28');
+    }
+    const updatedPost = repo.getTimelinePostById(postId)!;
+    assert.equal(updatedPost.status, 'organized');
+    assert.equal(updatedPost.narrative, '午饭和同事吃轻食沙拉 28 元');
+    assert.equal(updatedPost.occurredDate, '2026-11-28');
+    assert.equal(updatedPost.links.length, 1);
+  });
+
+  it('AI 识别到跨日业务日期时返回 movedToDate；重新整理已编辑正文时透传 currentNarrative', async () => {
+    const { repo } = createSeededRepo();
+    const postId = repo.createTimelinePost({
+      rawInput: '昨天午饭拉面 25 元',
+      narrative: '昨天午饭拉面 25 元',
+      occurredDate: '2026-11-29',
+      status: 'pending',
+      source: 'timeline',
+    });
+
+    const first = await organizeTimelinePost(repo, postId, {
+      hasApiKeyOverride: true,
+      aiRunner: async () => ({
+        narrative: '昨天午饭吃了拉面，花了 25 元。',
+        occurredDate: '2026-11-28',
+        assistantNote: '已归类到 🧾 消费记录',
+        referencedEntryIds: [],
+        drafts: [
+          {
+            librarySlug: 'daily_bills',
+            reason: '餐饮支出',
+            data: { title: '拉面', amount: 25, category: '餐饮美食', spent_at: '2026-11-28' },
+          },
+        ],
+      }),
+    });
+
+    assert.equal(first.ok, true);
+    if (first.ok) {
+      assert.equal(first.occurredDate, '2026-11-28');
+      assert.equal(first.movedToDate, '2026-11-28');
+    }
+
+    // 用户手动订正已整理记录的正文后，点击「重新整理」应将最新正文作为 currentNarrative 传给 AI
+    repo.updateTimelinePost(postId, {
+      narrative: '昨天午饭吃了牛肉拉面，实际花了 35 元。',
+    });
+
+    let seenRawText = '';
+    let seenCurrentNarrative: string | undefined;
+    const second = await organizeTimelinePost(repo, postId, {
+      hasApiKeyOverride: true,
+      replaceExistingCreated: true,
+      aiRunner: async (_r, params) => {
+        seenRawText = params.text;
+        seenCurrentNarrative = params.currentNarrative;
+        return {
+          narrative: '昨天午饭吃了牛肉拉面，实际花了 35 元。',
+          assistantNote: '已重新归类到 🧾 消费记录',
+          referencedEntryIds: [],
+          drafts: [
+            {
+              librarySlug: 'daily_bills',
+              reason: '订正后餐饮支出',
+              data: { title: '牛肉拉面', amount: 35, category: '餐饮美食', spent_at: '2026-11-28' },
+            },
+          ],
+        };
+      },
+    });
+
+    assert.equal(second.ok, true);
+    assert.equal(seenRawText, '昨天午饭拉面 25 元');
+    assert.equal(seenCurrentNarrative, '昨天午饭吃了牛肉拉面，实际花了 35 元。');
+    if (second.ok) {
+      assert.equal(second.movedToDate, null);
+      assert.equal(second.occurredDate, '2026-11-28');
+    }
   });
 });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 
 export interface ConfirmDialogProps {
   visible: boolean;
@@ -27,12 +28,15 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   const descColor =
     descriptionTone === 'danger'
-      ? Palette.danger
+      ? colors.danger
       : descriptionTone === 'warning'
-        ? Palette.warning
-        : Palette.inkSecondary;
+        ? colors.warning
+        : colors.inkSecondary;
 
   return (
     <Modal
@@ -65,7 +69,7 @@ export function ConfirmDialog({
               onPress={onConfirm}
               style={({ pressed }) => [
                 styles.okBtn,
-                confirmTone === 'brand' && { backgroundColor: Palette.brand },
+                confirmTone === 'brand' && { backgroundColor: colors.brand },
                 pressed && { opacity: 0.85 },
               ]}
             >
@@ -78,63 +82,66 @@ export function ConfirmDialog({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(18, 24, 23, 0.46)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  dialog: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 20,
-    padding: 20,
-    gap: 10,
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  summary: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  description: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  btns: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-  },
-  cancelText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  okBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: Palette.danger,
-    alignItems: 'center',
-  },
-  okText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.backdrop,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 24,
+    },
+    dialog: {
+      width: '100%',
+      maxWidth: 360,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 20,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+    },
+    title: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    summary: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    description: {
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    btns: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 6,
+    },
+    cancelBtn: {
+      flex: 1,
+      paddingVertical: 11,
+      borderRadius: 12,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+    },
+    cancelText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    okBtn: {
+      flex: 1,
+      paddingVertical: 11,
+      borderRadius: 12,
+      backgroundColor: colors.danger,
+      alignItems: 'center',
+    },
+    okText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+  });

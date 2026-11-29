@@ -10,7 +10,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { Palette } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 
 export interface SegmentedTabOption {
   key: string;
@@ -23,9 +24,9 @@ interface SlidingSegmentedBarProps {
   items: SegmentedTabOption[];
   activeIndex: number;
   onSelect: (index: number) => void;
-  /** 激活滑块填充色，默认 Palette.brand */
+  /** 激活滑块填充色，默认当前主题 brand */
   activeColor?: string;
-  /** 激活态文字与图标色，默认 Palette.inkInverse */
+  /** 激活态文字与图标色，默认当前主题 inkInverse */
   activeInkColor?: string;
   /** 可选：绑定横向 Pager 的 Animated.Value 实现跟手 1:1 滑动 */
   scrollX?: Animated.Value;
@@ -41,13 +42,18 @@ export function SlidingSegmentedBar({
   items,
   activeIndex,
   onSelect,
-  activeColor = Palette.brand,
-  activeInkColor = Palette.inkInverse,
+  activeColor,
+  activeInkColor,
   scrollX,
   pageWidth,
   style,
   compact = false,
 }: SlidingSegmentedBarProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const resolvedActiveColor = activeColor ?? colors.brand;
+  const resolvedActiveInk = activeInkColor ?? colors.inkInverse;
+
   const [barWidth, setBarWidth] = useState(0);
   const [springIndex] = useState(() => new Animated.Value(activeIndex));
 
@@ -100,7 +106,7 @@ export function SlidingSegmentedBar({
             styles.indicator,
             {
               width: segmentWidth,
-              backgroundColor: activeColor,
+              backgroundColor: resolvedActiveColor,
               transform: [{ translateX }],
             },
           ]}
@@ -125,7 +131,7 @@ export function SlidingSegmentedBar({
               <Feather
                 name={item.icon}
                 size={13}
-                color={active ? activeInkColor : Palette.inkSecondary}
+                color={active ? resolvedActiveInk : colors.inkSecondary}
               />
             ) : null}
             <Text
@@ -133,7 +139,7 @@ export function SlidingSegmentedBar({
               style={[
                 styles.label,
                 compact && styles.labelCompact,
-                active && { color: activeInkColor },
+                active && { color: resolvedActiveInk },
               ]}
             >
               {item.label}
@@ -145,51 +151,52 @@ export function SlidingSegmentedBar({
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    position: 'relative',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 14,
-    padding: BAR_PADDING,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  indicator: {
-    position: 'absolute',
-    top: BAR_PADDING,
-    bottom: BAR_PADDING,
-    left: BAR_PADDING,
-    borderRadius: 10,
-  },
-  tabItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    zIndex: 1,
-  },
-  tabItemCompact: {
-    paddingVertical: 7,
-  },
-  tabItemPressed: {
-    opacity: 0.65,
-  },
-  emoji: {
-    fontSize: 13,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-    flexShrink: 1,
-  },
-  labelCompact: {
-    fontSize: 12,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    bar: {
+      position: 'relative',
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.bgSurface,
+      borderRadius: 14,
+      padding: BAR_PADDING,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    indicator: {
+      position: 'absolute',
+      top: BAR_PADDING,
+      bottom: BAR_PADDING,
+      left: BAR_PADDING,
+      borderRadius: 10,
+    },
+    tabItem: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      paddingVertical: 8,
+      paddingHorizontal: 6,
+      borderRadius: 10,
+      zIndex: 1,
+    },
+    tabItemCompact: {
+      paddingVertical: 7,
+    },
+    tabItemPressed: {
+      opacity: 0.65,
+    },
+    emoji: {
+      fontSize: 13,
+    },
+    label: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      flexShrink: 1,
+    },
+    labelCompact: {
+      fontSize: 12,
+    },
+  });

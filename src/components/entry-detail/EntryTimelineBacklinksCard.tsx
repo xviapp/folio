@@ -1,7 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import React, { useMemo, useState } from 'react';
 import { LayoutAnimation, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { TimelinePostRecord } from '@/db/models';
 
 export interface EntryTimelineBacklinksCardProps {
@@ -21,6 +22,8 @@ export function EntryTimelineBacklinksCard({
   onOpenEntry,
   onOpenTimeline,
 }: EntryTimelineBacklinksCardProps) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [showEchoPosts, setShowEchoPosts] = useState(false);
 
   const { primaryPosts, echoPosts } = useMemo(() => {
@@ -64,7 +67,7 @@ export function EntryTimelineBacklinksCard({
               </Text>
             </View>
             {onOpenTimeline ? (
-              <Feather name="chevron-right" size={14} color={Palette.inkMuted} />
+              <Feather name="chevron-right" size={14} color={colors.inkMuted} />
             ) : null}
           </View>
         </View>
@@ -78,7 +81,7 @@ export function EntryTimelineBacklinksCard({
         {siblingLinks.length > 0 ? (
           <View style={styles.siblingChipsRow}>
             {siblingLinks.map((sibling) => {
-              const chipTone = ToneMap[sibling.libraryColor] ?? ToneMap.teal;
+              const chipTone = tones[sibling.libraryColor] ?? tones.teal;
               const showSummary = Boolean(
                 sibling.keySummary && sibling.keySummary !== sibling.entryTitle
               );
@@ -137,7 +140,7 @@ export function EntryTimelineBacklinksCard({
   return (
     <View style={styles.sectionCard}>
       <View style={styles.sectionHeader}>
-        <Feather name="clock" size={15} color={Palette.brand} />
+        <Feather name="clock" size={15} color={colors.brand} />
         <Text style={styles.sectionTitle}>来自日常 ({posts.length})</Text>
       </View>
 
@@ -164,7 +167,7 @@ export function EntryTimelineBacklinksCard({
             <Feather
               name={showEchoPosts ? 'chevron-up' : 'chevron-down'}
               size={13}
-              color={Palette.inkMuted}
+              color={colors.inkMuted}
             />
           </Pressable>
 
@@ -177,119 +180,120 @@ export function EntryTimelineBacklinksCard({
   );
 }
 
-const styles = StyleSheet.create({
-  sectionCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  postList: {
-    gap: 10,
-  },
-  postItem: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 8,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  metaRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dateText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  sourcePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  sourcePillTimeline: {
-    backgroundColor: Palette.brandSoft,
-  },
-  sourcePillSync: {
-    backgroundColor: Palette.bgSubtle,
-  },
-  sourcePillText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  sourcePillTextTimeline: {
-    color: Palette.brand,
-  },
-  sourcePillTextSync: {
-    color: Palette.inkSecondary,
-  },
-  bodyText: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: Palette.inkPrimary,
-  },
-  emptyBodyText: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-  },
-  siblingChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    paddingTop: 2,
-  },
-  siblingChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    maxWidth: '100%',
-  },
-  siblingChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  echoToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  echoToggleBtnSpaced: {
-    marginTop: 2,
-  },
-  echoToggleText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    sectionCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    postList: {
+      gap: 10,
+    },
+    postItem: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 8,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    metaRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    dateText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    sourcePill: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+    },
+    sourcePillTimeline: {
+      backgroundColor: colors.brandSoft,
+    },
+    sourcePillSync: {
+      backgroundColor: colors.bgSubtle,
+    },
+    sourcePillText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    sourcePillTextTimeline: {
+      color: colors.brand,
+    },
+    sourcePillTextSync: {
+      color: colors.inkSecondary,
+    },
+    bodyText: {
+      fontSize: 14,
+      lineHeight: 21,
+      color: colors.inkPrimary,
+    },
+    emptyBodyText: {
+      fontSize: 13,
+      color: colors.inkMuted,
+    },
+    siblingChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+      paddingTop: 2,
+    },
+    siblingChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 8,
+      maxWidth: '100%',
+    },
+    siblingChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      flexShrink: 1,
+    },
+    echoToggleBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingVertical: 8,
+      borderRadius: 10,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    echoToggleBtnSpaced: {
+      marginTop: 2,
+    },
+    echoToggleText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+  });

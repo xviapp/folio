@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Palette } from '@/constants/design-tokens';
+import { useTheme } from '@/context/theme-context';
 
 interface ImagePreviewModalProps {
   uri: string | null;
@@ -21,6 +21,7 @@ interface ImagePreviewModalProps {
 
 export function ImagePreviewModal({ uri, caption, onClose }: ImagePreviewModalProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const visible = Boolean(uri);
   const [mounted, setMounted] = useState(visible);
   const [activeUri, setActiveUri] = useState<string | null>(uri);
@@ -106,7 +107,7 @@ export function ImagePreviewModal({ uri, caption, onClose }: ImagePreviewModalPr
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
             accessibilityLabel="关闭预览"
           >
-            <Feather name="x" size={22} color={Palette.inkInverse} />
+            <Feather name="x" size={22} color={colors.inkInverse} />
           </Pressable>
         </View>
 

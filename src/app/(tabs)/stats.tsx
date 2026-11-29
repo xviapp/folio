@@ -5,8 +5,14 @@ import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { SqlWidgetCard } from '@/components/charts/SqlWidgetCard';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
 import { FloatingAssistantButton } from '@/components/ui/FloatingAssistantButton';
-import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useOmniModalActions, useRepository, useWidgetRevision } from '@/context/omni-context';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import {
+  readAtRevision,
+  useOmniModalActions,
+  useRepository,
+  useWidgetRevision,
+} from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { LibraryRecord, SavedDashboardWidget } from '@/db/models';
 import { sqlReferencesLibraryView } from '@/db/types';
 import { useSwipeablePager } from '@/hooks/useSwipeablePager';
@@ -34,6 +40,8 @@ export default function StatsScreen() {
   const { repo, libraries } = useRepository();
   const widgetRevision = useWidgetRevision();
   const { openOmniCapture } = useOmniModalActions();
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const [isFocused, setIsFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -65,10 +73,18 @@ export default function StatsScreen() {
     setSyncedEnabledSignature(enabledSignature);
   }
 
-  const allWidgets = useMemo(() => {
-    if (!repo || syncedWidgetRevision < 0 || syncedEnabledSignature === null) return [];
-    return repo.listAllDashboardWidgets({ enabledOnly: true });
-  }, [repo, syncedWidgetRevision, syncedEnabledSignature]);
+  const allWidgets = useMemo(
+    () =>
+      syncedEnabledSignature === null
+        ? []
+        : readAtRevision(
+            repo,
+            syncedWidgetRevision,
+            (r) => r.listAllDashboardWidgets({ enabledOnly: true }),
+            []
+          ),
+    [repo, syncedWidgetRevision, syncedEnabledSignature]
+  );
   const overviewWidgets = useMemo(
     () => allWidgets.filter((w) => w.pinnedOverview),
     [allWidgets]
@@ -114,8 +130,8 @@ export default function StatsScreen() {
     currentTab?.kind === 'library' ? currentTab.library.slug : undefined;
   const activeStatsTone =
     currentTab?.kind === 'library'
-      ? (ToneMap[currentTab.library.color] ?? ToneMap.teal)
-      : ToneMap.teal;
+      ? (tones[currentTab.library.color] ?? tones.teal)
+      : undefined;
 
   const {
     pagerRef,
@@ -168,7 +184,7 @@ export default function StatsScreen() {
               <Feather
                 name={manageMode ? 'check' : 'sliders'}
                 size={14}
-                color={manageMode ? Palette.inkInverse : Palette.inkPrimary}
+                color={manageMode ? colors.inkInverse : colors.inkPrimary}
               />
               <Text style={[styles.sortBtnText, manageMode && styles.sortBtnTextActive]}>
                 {manageMode ? '完成' : '排序'}
@@ -190,8 +206,8 @@ export default function StatsScreen() {
               const active = idx === safeActiveIndex;
               const tone =
                 tab.kind === 'library'
-                  ? (ToneMap[tab.library.color] ?? ToneMap.teal)
-                  : ToneMap.teal;
+                  ? (tones[tab.library.color] ?? tones.teal)
+                  : tones.teal;
 
               return (
                 <Pressable
@@ -207,8 +223,8 @@ export default function StatsScreen() {
                   <Text
                     style={[
                       styles.chipIcon,
-                      tab.kind === 'overview' && !active && { color: '#D97706' },
-                      active && { color: Palette.inkInverse },
+                      tab.kind === 'overview' && !active && { color: colors.warning },
+                      active && { color: colors.inkInverse },
                     ]}
                   >
                     {tab.icon}
@@ -264,7 +280,7 @@ export default function StatsScreen() {
                   <View
                     style={[
                       styles.libBannerIcon,
-                      { backgroundColor: (ToneMap[tab.library.color] ?? ToneMap.teal).soft },
+                      { backgroundColor: (tones[tab.library.color] ?? tones.teal).soft },
                     ]}
                   >
                     <Text style={styles.libBannerEmoji}>{tab.library.icon}</Text>
@@ -279,14 +295,14 @@ export default function StatsScreen() {
                     onPress={() => nav.push(`/library/${tab.library.slug}`)}
                     style={({ pressed }) => [
                       styles.openLibBtn,
-                      { backgroundColor: (ToneMap[tab.library.color] ?? ToneMap.teal).soft },
+                      { backgroundColor: (tones[tab.library.color] ?? tones.teal).soft },
                       pressed && { opacity: 0.75, transform: [{ scale: 0.96 }] },
                     ]}
                   >
                     <Text
                       style={[
                         styles.openLibText,
-                        { color: (ToneMap[tab.library.color] ?? ToneMap.teal).ink },
+                        { color: (tones[tab.library.color] ?? tones.teal).ink },
                       ]}
                     >
                       看记录
@@ -294,7 +310,7 @@ export default function StatsScreen() {
                     <Feather
                       name="chevron-right"
                       size={14}
-                      color={(ToneMap[tab.library.color] ?? ToneMap.teal).ink}
+                      color={(tones[tab.library.color] ?? tones.teal).ink}
                     />
                   </Pressable>
                 </View>
@@ -303,12 +319,12 @@ export default function StatsScreen() {
               {tab.widgets.length === 0 ? (
                 <View style={styles.emptyCard}>
                   <View style={styles.emptyIconCircle}>
-                    <Feather name="star" size={21} color="#D97706" />
+                    <Feather name="star" size={21} color={colors.warning} />
                   </View>
                   <Text style={styles.emptyDesc}>
                     {tab.kind === 'overview' && allWidgets.length > 0
                       ? '从下方挑选图表加入总览，或在各分类统计里点亮 ★'
-                      : '点右下角按钮说出想看的图表，满意后固定到统计'}
+                      : '点右下角「问数据」说出想看的图表，满意后固定到统计'}
                   </Text>
                   {allWidgets.length === 0 ? (
                     <Pressable
@@ -399,230 +415,233 @@ export default function StatsScreen() {
       </Animated.ScrollView>
 
       <FloatingAssistantButton
+        label="问数据"
         accessibilityLabel="问数据或定制统计"
-        icon="bar-chart-2"
-        iconSize={23}
-        backgroundColor={activeStatsTone.solid}
+        voiceAccessibilityLabel="语音问数据或定制统计"
+        icon="zap"
+        iconSize={15}
+        backgroundColor={activeStatsTone?.solid}
         onPress={() => openOmniCapture(activeStatsLibSlug, 'text', 'stats')}
-        onLongPress={() => openOmniCapture(activeStatsLibSlug, 'voice', 'stats')}
+        onVoicePress={() => openOmniCapture(activeStatsLibSlug, 'voice', 'stats')}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-  },
-  sortBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    height: 36,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    paddingHorizontal: 13,
-    borderRadius: 999,
-  },
-  sortBtnActive: {
-    backgroundColor: Palette.inkPrimary,
-    borderColor: Palette.inkPrimary,
-  },
-  sortBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  sortBtnTextActive: {
-    color: Palette.inkInverse,
-  },
-  chipsBarWrap: {
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-    paddingBottom: 10,
-  },
-  chipsRow: {
-    paddingHorizontal: 18,
-    gap: 8,
-    alignItems: 'center',
-  },
-  chipPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  chipIcon: {
-    fontSize: 13,
-    color: Palette.brand,
-  },
-  chipLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-    maxWidth: 128,
-  },
-  chipLabelActive: {
-    color: Palette.inkInverse,
-  },
-  chipCount: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-    marginLeft: 1,
-  },
-  chipCountActive: {
-    color: 'rgba(255,255,255,0.85)',
-  },
-  pager: {
-    flex: 1,
-  },
-  pageContent: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 92,
-    gap: 12,
-  },
-  pageContentNoChips: {
-    paddingTop: 4,
-  },
-  kpiRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 10,
-  },
-  chartsStack: {
-    gap: 12,
-  },
-  libBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  libBannerIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  libBannerEmoji: {
-    fontSize: 20,
-  },
-  libBannerName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  libBannerDesc: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-  },
-  openLibBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  openLibText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  emptyCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 20,
-    padding: 26,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 8,
-  },
-  emptyIconCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#FEF3C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyDesc: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  emptyCtaBtn: {
-    marginTop: 4,
-    backgroundColor: Palette.brand,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-  },
-  emptyCtaText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  pickBox: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-    marginTop: 4,
-  },
-  pickHeading: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  pickRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  pickTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  pickSub: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-  },
-  pickAddBtn: {
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  pickAddText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#B45309',
-  },
-});
+const createStyles = ({ colors, isDark }: ThemeTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+    },
+    sortBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      height: 36,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      paddingHorizontal: 13,
+      borderRadius: 999,
+    },
+    sortBtnActive: {
+      backgroundColor: isDark ? colors.brand : colors.inkPrimary,
+      borderColor: isDark ? colors.brand : colors.inkPrimary,
+    },
+    sortBtnText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    sortBtnTextActive: {
+      color: colors.inkInverse,
+    },
+    chipsBarWrap: {
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+      paddingBottom: 10,
+    },
+    chipsRow: {
+      paddingHorizontal: 18,
+      gap: 8,
+      alignItems: 'center',
+    },
+    chipPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 13,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    chipIcon: {
+      fontSize: 13,
+      color: colors.brand,
+    },
+    chipLabel: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      maxWidth: 128,
+    },
+    chipLabelActive: {
+      color: colors.inkInverse,
+    },
+    chipCount: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkMuted,
+      marginLeft: 1,
+    },
+    chipCountActive: {
+      color: 'rgba(255,255,255,0.85)',
+    },
+    pager: {
+      flex: 1,
+    },
+    pageContent: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      paddingHorizontal: 18,
+      paddingTop: 14,
+      paddingBottom: 88,
+      gap: 12,
+    },
+    pageContentNoChips: {
+      paddingTop: 4,
+    },
+    kpiRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      rowGap: 10,
+    },
+    chartsStack: {
+      gap: 12,
+    },
+    libBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    libBannerIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    libBannerEmoji: {
+      fontSize: 20,
+    },
+    libBannerName: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    libBannerDesc: {
+      fontSize: 12,
+      color: colors.inkMuted,
+    },
+    openLibBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 999,
+    },
+    openLibText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    emptyCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 20,
+      padding: 26,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      gap: 10,
+      marginTop: 8,
+    },
+    emptyIconCircle: {
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      backgroundColor: colors.warningSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emptyDesc: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    emptyCtaBtn: {
+      marginTop: 4,
+      backgroundColor: colors.brand,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+      borderRadius: 999,
+    },
+    emptyCtaText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    pickBox: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+      marginTop: 4,
+    },
+    pickHeading: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    pickRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    pickTitle: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    pickSub: {
+      fontSize: 12,
+      color: colors.inkMuted,
+    },
+    pickAddBtn: {
+      backgroundColor: colors.warningSoft,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    pickAddText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.warning,
+    },
+  });

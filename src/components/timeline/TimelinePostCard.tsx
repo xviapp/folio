@@ -9,7 +9,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { TimelinePostRecord } from '@/db/models';
 import { resolveImageUri } from '@/engine/image-storage';
 import {
@@ -26,7 +27,7 @@ export interface TimelinePostCardProps {
   onToggleRawInput: (postId: string) => void;
   onOrganizeNow: (postId: string) => void;
   onOpenSettings: () => void;
-  onEdit: (post: TimelinePostRecord) => void;
+  onPress: (post: TimelinePostRecord) => void;
   onOpenActionMenu: (post: TimelinePostRecord) => void;
   onOpenEntry: (entryId: string) => void;
   onPreviewImage: (uri: string, caption?: string) => void;
@@ -40,11 +41,13 @@ export function TimelinePostCard({
   onToggleRawInput,
   onOrganizeNow,
   onOpenSettings,
-  onEdit,
+  onPress,
   onOpenActionMenu,
   onOpenEntry,
   onPreviewImage,
 }: TimelinePostCardProps) {
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const showProcessing = isOrganizing || post.status === 'processing';
   const showPending = !showProcessing && post.status === 'pending';
   const showFailed = !showProcessing && post.status === 'failed';
@@ -55,7 +58,12 @@ export function TimelinePostCard({
   const previewCaption = getTimelinePostPreview(post, 56);
 
   return (
-    <View style={styles.card}>
+    <Pressable
+      onPress={() => onPress(post)}
+      accessibilityRole="button"
+      accessibilityLabel="查看日常记录详情"
+      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+    >
       {/* 顶部时间、状态与菜单栏 */}
       <View style={styles.topBar}>
         <View style={styles.metaLeft}>
@@ -63,7 +71,7 @@ export function TimelinePostCard({
 
           {showProcessing ? (
             <View style={[styles.badge, styles.badgeProcessing]}>
-              <ActivityIndicator size="small" color={Palette.brand} style={styles.miniSpinner} />
+              <ActivityIndicator size="small" color={colors.brand} style={styles.miniSpinner} />
               <Text style={styles.badgeProcessingText}>正在智能归类…</Text>
             </View>
           ) : null}
@@ -76,14 +84,17 @@ export function TimelinePostCard({
               </View>
               {hasApiKey ? (
                 <Pressable
-                  onPress={() => onOrganizeNow(post.id)}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    onOrganizeNow(post.id);
+                  }}
                   hitSlop={4}
                   style={({ pressed }) => [
                     styles.inlineActionBtn,
                     pressed && { opacity: 0.72, transform: [{ scale: 0.96 }] },
                   ]}
                 >
-                  <Feather name="zap" size={11} color={Palette.brand} />
+                  <Feather name="zap" size={11} color={colors.brand} />
                   <Text style={styles.inlineActionText}>整理</Text>
                 </Pressable>
               ) : null}
@@ -93,18 +104,25 @@ export function TimelinePostCard({
           {showFailed ? (
             <>
               <View style={[styles.badge, styles.badgeFailed]}>
-                <Feather name="alert-circle" size={11} color={Palette.danger} />
+                <Feather name="alert-circle" size={11} color={colors.danger} />
                 <Text style={styles.badgeFailedText}>整理失败</Text>
               </View>
               <Pressable
-                onPress={() => (hasApiKey ? onOrganizeNow(post.id) : onOpenSettings())}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  if (hasApiKey) {
+                    onOrganizeNow(post.id);
+                  } else {
+                    onOpenSettings();
+                  }
+                }}
                 hitSlop={4}
                 style={({ pressed }) => [
                   styles.inlineRetryBtn,
                   pressed && { opacity: 0.72, transform: [{ scale: 0.96 }] },
                 ]}
               >
-                <Feather name="refresh-cw" size={11} color={Palette.danger} />
+                <Feather name="refresh-cw" size={11} color={colors.danger} />
                 <Text style={styles.inlineRetryText}>{hasApiKey ? '重试' : '去设置'}</Text>
               </Pressable>
             </>
@@ -120,7 +138,10 @@ export function TimelinePostCard({
         <View style={styles.metaRight}>
           {distinctRaw ? (
             <Pressable
-              onPress={() => onToggleRawInput(post.id)}
+              onPress={(e) => {
+                e.stopPropagation();
+                onToggleRawInput(post.id);
+              }}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel={rawInputExpanded ? '收起原始输入' : '查看原始输入'}
@@ -142,12 +163,15 @@ export function TimelinePostCard({
           ) : null}
 
           <Pressable
-            onPress={() => onOpenActionMenu(post)}
+            onPress={(e) => {
+              e.stopPropagation();
+              onOpenActionMenu(post);
+            }}
             hitSlop={8}
             accessibilityLabel="更多操作"
             style={({ pressed }) => [styles.moreBtn, pressed && { opacity: 0.6 }]}
           >
-            <Feather name="more-horizontal" size={18} color={Palette.inkMuted} />
+            <Feather name="more-horizontal" size={18} color={colors.inkMuted} />
           </Pressable>
         </View>
       </View>
@@ -161,19 +185,14 @@ export function TimelinePostCard({
         </View>
       ) : null}
 
-      {/* 正文（轻触直接进入编辑） */}
-      <Pressable
-        onPress={() => onEdit(post)}
-        accessibilityRole="button"
-        accessibilityLabel="编辑日常记录"
-        style={({ pressed }) => [styles.bodyPressable, pressed && styles.bodyPressablePressed]}
-      >
+      {/* 正文 */}
+      <View style={styles.bodyWrap}>
         {bodyText ? (
           <Text style={styles.bodyText}>{bodyText}</Text>
         ) : (
           <Text style={styles.emptyBodyText}>图片记录</Text>
         )}
-      </Pressable>
+      </View>
 
       {/* 可折叠原始输入对比 */}
       {distinctRaw && rawInputExpanded ? (
@@ -196,7 +215,10 @@ export function TimelinePostCard({
             return (
               <Pressable
                 key={`${post.id}-img-${idx}`}
-                onPress={() => onPreviewImage(uri, previewCaption)}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onPreviewImage(uri, previewCaption);
+                }}
                 style={({ pressed }) => [
                   styles.thumbWrap,
                   pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
@@ -213,7 +235,7 @@ export function TimelinePostCard({
       {post.links.length > 0 ? (
         <View style={styles.linksRow}>
           {post.links.map((link) => {
-            const tone = ToneMap[link.libraryColor] ?? ToneMap.teal;
+            const tone = tones[link.libraryColor] ?? tones.teal;
             const summaryText = link.keySummary.trim();
             const showSummary = Boolean(
               summaryText && summaryText !== link.entryTitle.trim()
@@ -222,7 +244,10 @@ export function TimelinePostCard({
             return (
               <Pressable
                 key={link.id}
-                onPress={() => onOpenEntry(link.entryId)}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onOpenEntry(link.entryId);
+                }}
                 style={({ pressed }) => [
                   styles.linkChip,
                   { backgroundColor: tone.soft, borderColor: `${tone.solid}22` },
@@ -246,260 +271,262 @@ export function TimelinePostCard({
           })}
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-    shadowColor: '#181A19',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  metaLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    minWidth: 0,
-  },
-  metaRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  timeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  badgeProcessing: {
-    backgroundColor: Palette.brandSoft,
-  },
-  miniSpinner: {
-    transform: [{ scale: 0.68 }],
-  },
-  badgeProcessingText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  badgePending: {
-    backgroundColor: Palette.warningSoft,
-  },
-  pendingDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Palette.warning,
-  },
-  badgePendingText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.warning,
-  },
-  inlineActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: Palette.brandSoft,
-  },
-  inlineActionText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  badgeFailed: {
-    backgroundColor: Palette.dangerSoft,
-  },
-  badgeFailedText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.danger,
-  },
-  inlineRetryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#FDA4AF',
-    backgroundColor: Palette.bgSurface,
-  },
-  inlineRetryText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.danger,
-  },
-  badgeTopicSync: {
-    backgroundColor: Palette.bgSubtle,
-  },
-  badgeTopicSyncText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  rawToggleChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSubtle,
-  },
-  rawToggleChipActive: {
-    backgroundColor: Palette.brandSoft,
-  },
-  rawToggleText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  rawToggleTextActive: {
-    color: Palette.brand,
-  },
-  moreBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  errorNoteRow: {
-    backgroundColor: '#FFF5F6',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#FECDD3',
-  },
-  errorNoteText: {
-    fontSize: 12,
-    color: Palette.danger,
-    lineHeight: 17,
-  },
-  bodyPressable: {
-    borderRadius: 8,
-  },
-  bodyPressablePressed: {
-    opacity: 0.7,
-  },
-  bodyText: {
-    fontSize: 15,
-    lineHeight: 23,
-    color: Palette.inkPrimary,
-    fontWeight: '400',
-  },
-  emptyBodyText: {
-    fontSize: 14,
-    color: Palette.inkMuted,
-  },
-  rawBox: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderLeftWidth: 3,
-    borderLeftColor: Palette.borderStrong,
-    gap: 4,
-  },
-  rawBoxLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-  },
-  rawBoxText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: Palette.inkSecondary,
-  },
-  imageStrip: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  thumbWrap: {
-    width: 88,
-    height: 88,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: Palette.bgSubtle,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  thumbImg: {
-    width: '100%',
-    height: '100%',
-  },
-  linksRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-    paddingTop: 2,
-  },
-  linkChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingLeft: 9,
-    paddingRight: 7,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    maxWidth: '100%',
-  },
-  linkIcon: {
-    fontSize: 13,
-    flexShrink: 0,
-  },
-  linkTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  summaryPill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    maxWidth: 130,
-    flexShrink: 1,
-  },
-  summaryText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  linkArrow: {
-    flexShrink: 0,
-    opacity: 0.7,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+      shadowColor: '#181A19',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.03,
+      shadowRadius: 8,
+      elevation: 1,
+    },
+    cardPressed: {
+      opacity: 0.9,
+      backgroundColor: colors.bgPressedCard,
+    },
+    topBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    metaLeft: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+      minWidth: 0,
+    },
+    metaRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    timeText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    badge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
+    badgeProcessing: {
+      backgroundColor: colors.brandSoft,
+    },
+    miniSpinner: {
+      transform: [{ scale: 0.68 }],
+    },
+    badgeProcessingText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    badgePending: {
+      backgroundColor: colors.warningSoft,
+    },
+    pendingDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.warning,
+    },
+    badgePendingText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.warning,
+    },
+    inlineActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      backgroundColor: colors.brandSoft,
+    },
+    inlineActionText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    badgeFailed: {
+      backgroundColor: colors.dangerSoft,
+    },
+    badgeFailedText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.danger,
+    },
+    inlineRetryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+      backgroundColor: colors.bgSurface,
+    },
+    inlineRetryText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.danger,
+    },
+    badgeTopicSync: {
+      backgroundColor: colors.bgSubtle,
+    },
+    badgeTopicSyncText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    rawToggleChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+      backgroundColor: colors.bgSubtle,
+    },
+    rawToggleChipActive: {
+      backgroundColor: colors.brandSoft,
+    },
+    rawToggleText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    rawToggleTextActive: {
+      color: colors.brand,
+    },
+    moreBtn: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    errorNoteRow: {
+      backgroundColor: colors.dangerSurface,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+    },
+    errorNoteText: {
+      fontSize: 12,
+      color: colors.danger,
+      lineHeight: 17,
+    },
+    bodyWrap: {
+      borderRadius: 8,
+    },
+    bodyText: {
+      fontSize: 15,
+      lineHeight: 23,
+      color: colors.inkPrimary,
+      fontWeight: '400',
+    },
+    emptyBodyText: {
+      fontSize: 14,
+      color: colors.inkMuted,
+    },
+    rawBox: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 12,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      borderLeftWidth: 3,
+      borderLeftColor: colors.borderStrong,
+      gap: 4,
+    },
+    rawBoxLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkMuted,
+    },
+    rawBoxText: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.inkSecondary,
+    },
+    imageStrip: {
+      flexDirection: 'row',
+      gap: 8,
+      paddingVertical: 2,
+    },
+    thumbWrap: {
+      width: 88,
+      height: 88,
+      borderRadius: 12,
+      overflow: 'hidden',
+      backgroundColor: colors.bgSubtle,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    thumbImg: {
+      width: '100%',
+      height: '100%',
+    },
+    linksRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 7,
+      paddingTop: 2,
+    },
+    linkChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingLeft: 9,
+      paddingRight: 7,
+      paddingVertical: 6,
+      borderRadius: 10,
+      borderWidth: 1,
+      maxWidth: '100%',
+    },
+    linkIcon: {
+      fontSize: 13,
+      flexShrink: 0,
+    },
+    linkTitle: {
+      fontSize: 12,
+      fontWeight: '700',
+      flexShrink: 1,
+    },
+    summaryPill: {
+      backgroundColor: colors.pillOverlayBg,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 6,
+      maxWidth: 130,
+      flexShrink: 1,
+    },
+    summaryText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    linkArrow: {
+      flexShrink: 0,
+      opacity: 0.7,
+    },
+  });

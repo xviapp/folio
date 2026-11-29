@@ -18,6 +18,8 @@ const activePostIds = new Set<string>();
 
 export interface TimelineOrganizeRunnerParams {
   text: string;
+  /** 重新整理时若用户已手动编辑过正文，附加当前正文以便 AI 以最新事实为准 */
+  currentNarrative?: string;
   imageBase64DataUrl?: string;
   occurredDateHint?: string;
   /** 重新整理（replaceExistingCreated）时待替换的旧条目 ID，需从目录候选中剔除避免模型误引用 */
@@ -54,6 +56,9 @@ export type OrganizeTimelinePostOutcome =
       snapshotId: string | null;
       assistantNote: string;
       summaryLabels: string[];
+      occurredDate: string;
+      /** 当 AI 识别到跨日业务日期（如“昨天”）并将动态移至其他日期时返回目标日期 */
+      movedToDate: string | null;
     }
   | {
       ok: false;
@@ -362,6 +367,8 @@ export async function organizeTimelinePost(
   const fallbackStatusOnAbort: TimelinePostStatus =
     post.status === 'organized' || post.status === 'failed' ? post.status : 'pending';
   const previousErrorMessage = post.errorMessage;
+  const initialNarrative = post.narrative;
+  const initialOccurredDate = post.occurredDate;
 
   activePostIds.add(postId);
   try {
@@ -389,10 +396,20 @@ export async function organizeTimelinePost(
         )
       : [];
 
+    const rawTextForAi = post.rawInput.trim() || post.narrative.trim();
+    const currentNarrativeForAi =
+      options?.replaceExistingCreated &&
+      post.rawInput.trim() &&
+      post.narrative.trim() &&
+      post.narrative.trim() !== post.rawInput.trim()
+        ? post.narrative.trim()
+        : undefined;
+
     const aiResult = await aiRunner(
       repo,
       {
-        text: post.rawInput.trim() || post.narrative.trim(),
+        text: rawTextForAi,
+        currentNarrative: currentNarrativeForAi,
         imageBase64DataUrl,
         occurredDateHint: post.occurredDate,
         excludeCatalogEntryIds:
@@ -434,8 +451,10 @@ export async function organizeTimelinePost(
         )
       : undefined;
 
-    const occurredDate =
-      aiResult.occurredDate && ISO_DATE_RE.test(aiResult.occurredDate.trim())
+    const userEditedDateDuringRun = latestPost.occurredDate !== initialOccurredDate;
+    const occurredDate = userEditedDateDuringRun
+      ? undefined
+      : aiResult.occurredDate && ISO_DATE_RE.test(aiResult.occurredDate.trim())
         ? aiResult.occurredDate.trim()
         : undefined;
     const effectiveDate = occurredDate ?? latestPost.occurredDate;
@@ -453,11 +472,14 @@ export async function organizeTimelinePost(
       excludedExistingEntryIds
     );
 
-    const narrative =
-      aiResult.narrative.trim() ||
-      latestPost.rawInput.trim() ||
-      latestPost.narrative.trim() ||
-      '日常记录';
+    const userEditedNarrativeDuringRun =
+      latestPost.narrative !== initialNarrative && Boolean(latestPost.narrative.trim());
+    const narrative = userEditedNarrativeDuringRun
+      ? latestPost.narrative.trim()
+      : aiResult.narrative.trim() ||
+        latestPost.rawInput.trim() ||
+        latestPost.narrative.trim() ||
+        '日常记录';
     const summaryLabels = buildSummaryLabels(sanitizedDrafts, enabledLibMap);
 
     const fallbackNote =
@@ -486,6 +508,11 @@ export async function organizeTimelinePost(
       snapshotNote,
     });
 
+    const movedToDate =
+      !userEditedDateDuringRun && occurredDate && occurredDate !== initialOccurredDate
+        ? occurredDate
+        : null;
+
     return {
       ok: true,
       postId,
@@ -493,6 +520,8 @@ export async function organizeTimelinePost(
       snapshotId: applied.snapshotId,
       assistantNote,
       summaryLabels,
+      occurredDate: effectiveDate,
+      movedToDate,
     };
   } catch (err) {
     if (isAbortError(err) || options?.signal?.aborted) {

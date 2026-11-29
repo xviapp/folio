@@ -11,8 +11,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SchemaEditorModal } from '@/components/dynamic-renderer/SchemaEditorModal';
-import { Palette, ToneMap } from '@/constants/design-tokens';
-import { useOmniModalActions, useRepository } from '@/context/omni-context';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { readAtRevision, useOmniModalActions, useRepository } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { BuiltInExtensionTemplate, LibraryRecord } from '@/db/models';
 import { useSafeNavigation } from '@/utils/navigation';
 
@@ -37,7 +38,9 @@ function CategoryItemRow({
   onToggleEnabled,
   onConfigureSchema,
 }: CategoryItemRowProps) {
-  const tone = ToneMap[library.color] ?? ToneMap.teal;
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const tone = tones[library.color] ?? tones.teal;
   const enabled = library.isEnabled;
 
   return (
@@ -64,7 +67,7 @@ function CategoryItemRow({
           <View style={styles.itemInfoCol}>
             <View style={styles.itemTitleRow}>
               {isChild && !detachedParentName ? (
-                <Feather name="corner-down-right" size={13} color={Palette.inkMuted} />
+                <Feather name="corner-down-right" size={13} color={colors.inkMuted} />
               ) : null}
               <Text
                 style={[styles.itemName, !enabled && styles.itemNameMuted]}
@@ -73,8 +76,8 @@ function CategoryItemRow({
                 {library.name}
               </Text>
               {detachedParentName ? (
-                <View style={[styles.subBadge, { backgroundColor: Palette.bgSubtle }]}>
-                  <Text style={[styles.subBadgeText, { color: Palette.inkSecondary }]}>
+                <View style={[styles.subBadge, { backgroundColor: colors.bgSubtle }]}>
+                  <Text style={[styles.subBadgeText, { color: colors.inkSecondary }]}>
                     归属 {detachedParentName}
                   </Text>
                 </View>
@@ -102,7 +105,7 @@ function CategoryItemRow({
                 <Feather
                   name="chevron-right"
                   size={13}
-                  color={enabled ? tone.ink : Palette.inkMuted}
+                  color={enabled ? tone.ink : colors.inkMuted}
                 />
               </View>
             </View>
@@ -113,7 +116,7 @@ function CategoryItemRow({
           <Switch
             value={enabled}
             onValueChange={(next) => onToggleEnabled(library, next)}
-            trackColor={{ false: Palette.borderStrong, true: tone.solid }}
+            trackColor={{ false: colors.borderStrong, true: tone.solid }}
             accessibilityLabel={`${enabled ? '停用' : '启用'} ${library.name}`}
           />
         </View>
@@ -127,6 +130,8 @@ export default function SettingsCategoriesScreen() {
   const insets = useSafeAreaInsets();
   const { repo, libraries, revision, hasApiKey } = useRepository();
   const { openOmniCapture } = useOmniModalActions();
+  const { colors, tones } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -139,7 +144,7 @@ export default function SettingsCategoriesScreen() {
   );
 
   const availableExtensions = useMemo(
-    () => (!repo || revision < 0 ? [] : repo.listAvailableExtensionTemplates()),
+    () => readAtRevision(repo, revision, (r) => r.listAvailableExtensionTemplates(), []),
     [repo, revision]
   );
 
@@ -310,7 +315,7 @@ export default function SettingsCategoriesScreen() {
   }, []);
 
   const renderFamilyCard = (group: LibraryFamilyGroup) => {
-    const parentTone = ToneMap[group.library.color] ?? ToneMap.teal;
+    const parentTone = tones[group.library.color] ?? tones.teal;
 
     return (
       <View key={group.library.id} style={styles.familyCard}>
@@ -326,7 +331,7 @@ export default function SettingsCategoriesScreen() {
           <View
             style={[
               styles.childrenWrap,
-              { borderLeftColor: group.library.isEnabled ? parentTone.solid : Palette.borderStrong },
+              { borderLeftColor: group.library.isEnabled ? parentTone.solid : colors.borderStrong },
             ]}
           >
             {group.children.map((child, idx) => (
@@ -355,7 +360,7 @@ export default function SettingsCategoriesScreen() {
             style={({ pressed }) => [styles.iconCircle, pressed && styles.pressedScale]}
             accessibilityLabel="返回"
           >
-            <Feather name="arrow-left" size={19} color={Palette.inkPrimary} />
+            <Feather name="arrow-left" size={19} color={colors.inkPrimary} />
           </Pressable>
 
           <View style={styles.titleCenter}>
@@ -389,14 +394,14 @@ export default function SettingsCategoriesScreen() {
               styles.feedbackBanner,
               {
                 backgroundColor:
-                  feedback.type === 'ok' ? Palette.successSoft : Palette.dangerSoft,
+                  feedback.type === 'ok' ? colors.successSoft : colors.dangerSoft,
               },
             ]}
           >
             <Text
               style={[
                 styles.feedbackText,
-                { color: feedback.type === 'ok' ? Palette.success : Palette.danger },
+                { color: feedback.type === 'ok' ? colors.success : colors.danger },
               ]}
             >
               {feedback.text}
@@ -405,7 +410,7 @@ export default function SettingsCategoriesScreen() {
               <Feather
                 name="x"
                 size={15}
-                color={feedback.type === 'ok' ? Palette.success : Palette.danger}
+                color={feedback.type === 'ok' ? colors.success : colors.danger}
               />
             </Pressable>
           </View>
@@ -432,18 +437,23 @@ export default function SettingsCategoriesScreen() {
           </View>
 
           {!hasApiKey ? (
-            <View style={styles.keyHintRow}>
-              <Feather name="key" size={12} color={Palette.warning} />
+            <Pressable
+              onPress={() => nav.navigate('/(tabs)/settings')}
+              accessibilityRole="button"
+              accessibilityLabel="前往设置配置 DeepSeek API Key"
+              style={({ pressed }) => [styles.keyHintRow, pressed && { opacity: 0.72 }]}
+            >
+              <Feather name="key" size={12} color={colors.warning} />
               <Text style={styles.keyHintText}>
-                未配置 DeepSeek API Key，返回「设置」连接后可使用 AI 一句话定制分类
+                未配置 DeepSeek API Key，前往「设置」连接后可使用 AI 一句话定制分类 →
               </Text>
-            </View>
+            </Pressable>
           ) : null}
         </View>
 
         {/* 说明横幅 */}
         <View style={styles.infoBanner}>
-          <Feather name="info" size={14} color={Palette.brand} style={styles.infoIcon} />
+          <Feather name="info" size={14} color={colors.brand} style={styles.infoIcon} />
           <Text style={styles.infoBannerText}>
             点击分类卡片即可调整字段、视图与自动同步设置；开启的分类会出现在「专题」页并参与「日常」自动归类。
           </Text>
@@ -457,7 +467,7 @@ export default function SettingsCategoriesScreen() {
 
         {enabledGroups.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Feather name="layers" size={18} color={Palette.inkMuted} />
+            <Feather name="layers" size={18} color={colors.inkMuted} />
             <Text style={styles.emptyText}>
               当前没有已启用的分类，可在下方启用扩展模板或点击上方新建分类
             </Text>
@@ -476,7 +486,7 @@ export default function SettingsCategoriesScreen() {
 
             <View style={styles.groupList}>
               {availableExtensions.map((tpl) => {
-                const tplTone = ToneMap[tpl.color] ?? ToneMap.teal;
+                const tplTone = tones[tpl.color] ?? tones.teal;
                 return (
                   <View key={tpl.key} style={styles.extCard}>
                     <View style={[styles.iconBox, { backgroundColor: tplTone.soft }]}>
@@ -544,345 +554,346 @@ export default function SettingsCategoriesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-  },
-  topNavOuter: {
-    width: '100%',
-    backgroundColor: Palette.bgSurface,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.borderHairline,
-  },
-  topNav: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleCenter: {
-    flex: 1,
-    minWidth: 0,
-    gap: 1,
-  },
-  navTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  navSubtitle: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  countBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: Palette.brandSoft,
-  },
-  countBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    gap: 12,
-  },
-  feedbackBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 14,
-  },
-  feedbackText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
-  actionCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  aiPrimaryBtn: {
-    flex: 1,
-    backgroundColor: Palette.brand,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aiPrimaryBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  manualCreateBtn: {
-    flex: 1,
-    backgroundColor: Palette.brandSoft,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  manualCreateBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  keyHintRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.warningSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
-  keyHintText: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.warning,
-    lineHeight: 16,
-  },
-  infoBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 14,
-  },
-  infoIcon: {
-    marginTop: 2,
-  },
-  infoBannerText: {
-    flex: 1,
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    lineHeight: 18,
-    fontWeight: '500',
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-    paddingHorizontal: 4,
-  },
-  sectionHeading: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-  },
-  sectionCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  groupList: {
-    gap: 10,
-  },
-  familyCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    overflow: 'hidden',
-  },
-  itemContainer: {
-    padding: 14,
-  },
-  childItemContainer: {
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-  },
-  childrenWrap: {
-    marginLeft: 16,
-    marginRight: 12,
-    marginBottom: 12,
-    borderLeftWidth: 2,
-    borderRadius: 12,
-    backgroundColor: Palette.bgCanvas,
-    overflow: 'hidden',
-  },
-  childDivider: {
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  itemHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  itemBodyPressable: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    minWidth: 0,
-  },
-  switchWrap: {
-    flexShrink: 0,
-    justifyContent: 'center',
-  },
-  iconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  childIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-  },
-  iconBoxMuted: {
-    opacity: 0.65,
-  },
-  iconEmoji: {
-    fontSize: 20,
-  },
-  childIconEmoji: {
-    fontSize: 17,
-  },
-  itemInfoCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 3,
-  },
-  itemTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  itemName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-    flexShrink: 1,
-  },
-  itemNameMuted: {
-    color: Palette.inkSecondary,
-  },
-  subBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  subBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  itemDesc: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-    lineHeight: 17,
-  },
-  itemMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
-  },
-  itemMeta: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  configCue: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 1,
-    flexShrink: 0,
-  },
-  configCueText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-  },
-  extCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  extInstallBtn: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 999,
-    flexShrink: 0,
-  },
-  extInstallBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkInverse,
-  },
-  emptyCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  emptyText: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  pressedScale: {
-    opacity: 0.78,
-    transform: [{ scale: 0.96 }],
-  },
-  pressedSoft: {
-    opacity: 0.75,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+    },
+    topNavOuter: {
+      width: '100%',
+      backgroundColor: colors.bgSurface,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderHairline,
+    },
+    topNav: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    iconCircle: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    titleCenter: {
+      flex: 1,
+      minWidth: 0,
+      gap: 1,
+    },
+    navTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    navSubtitle: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    countBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.brandSoft,
+    },
+    countBadgeText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    scroll: {
+      flex: 1,
+    },
+    container: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      paddingHorizontal: 18,
+      paddingTop: 14,
+      gap: 12,
+    },
+    feedbackBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      borderRadius: 14,
+    },
+    feedbackText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '700',
+      lineHeight: 18,
+    },
+    actionCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+    },
+    actionRow: {
+      flexDirection: 'row',
+      gap: 10,
+    },
+    aiPrimaryBtn: {
+      flex: 1,
+      backgroundColor: colors.brand,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    aiPrimaryBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    manualCreateBtn: {
+      flex: 1,
+      backgroundColor: colors.brandSoft,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    manualCreateBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    keyHintRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.warningSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 10,
+    },
+    keyHintText: {
+      flex: 1,
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.warning,
+      lineHeight: 16,
+    },
+    infoBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+      borderRadius: 14,
+    },
+    infoIcon: {
+      marginTop: 2,
+    },
+    infoBannerText: {
+      flex: 1,
+      fontSize: 12,
+      color: colors.inkSecondary,
+      lineHeight: 18,
+      fontWeight: '500',
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 6,
+      paddingHorizontal: 4,
+    },
+    sectionHeading: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    sectionCount: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    groupList: {
+      gap: 10,
+    },
+    familyCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      overflow: 'hidden',
+    },
+    itemContainer: {
+      padding: 14,
+    },
+    childItemContainer: {
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+    },
+    childrenWrap: {
+      marginLeft: 16,
+      marginRight: 12,
+      marginBottom: 12,
+      borderLeftWidth: 2,
+      borderRadius: 12,
+      backgroundColor: colors.bgCanvas,
+      overflow: 'hidden',
+    },
+    childDivider: {
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    itemHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    itemBodyPressable: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 12,
+      minWidth: 0,
+    },
+    switchWrap: {
+      flexShrink: 0,
+      justifyContent: 'center',
+    },
+    iconBox: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    childIconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: 11,
+    },
+    iconBoxMuted: {
+      opacity: 0.65,
+    },
+    iconEmoji: {
+      fontSize: 20,
+    },
+    childIconEmoji: {
+      fontSize: 17,
+    },
+    itemInfoCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
+    },
+    itemTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    itemName: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+      flexShrink: 1,
+    },
+    itemNameMuted: {
+      color: colors.inkSecondary,
+    },
+    subBadge: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 999,
+    },
+    subBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    itemDesc: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+      lineHeight: 17,
+    },
+    itemMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginTop: 2,
+    },
+    itemMeta: {
+      flex: 1,
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    configCue: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 1,
+      flexShrink: 0,
+    },
+    configCueText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkMuted,
+    },
+    extCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    extInstallBtn: {
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      borderRadius: 999,
+      flexShrink: 0,
+    },
+    extInstallBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkInverse,
+    },
+    emptyCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    emptyText: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      textAlign: 'center',
+      lineHeight: 19,
+    },
+    pressedScale: {
+      opacity: 0.78,
+      transform: [{ scale: 0.96 }],
+    },
+    pressedSoft: {
+      opacity: 0.75,
+    },
+  });

@@ -3,7 +3,8 @@ import { Image } from 'expo-image';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ContentTransitionView } from '@/components/ui/ContentTransitionView';
-import { HighlightTonePalette, Palette, ToneMap } from '@/constants/design-tokens';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { HydratedEntry, LibraryRecord } from '@/db/models';
 import { buildMonthCalendarCells, formatLocalDate } from '@/engine/date';
 import { resolveImageUri } from '@/engine/image-storage';
@@ -88,9 +89,11 @@ export function DynamicEntryCard({
   showRelationsStrip = true,
   embedded = false,
 }: DynamicEntryCardProps) {
+  const { colors, tones, highlights } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const cardCfg = resolveCardConfig(library, cardConfig);
-  const libTone = ToneMap[library.color] ?? ToneMap.teal;
-  const hl = entry.highlight ? HighlightTonePalette[entry.highlight.tone] : null;
+  const libTone = tones[library.color] ?? tones.teal;
+  const hl = entry.highlight ? highlights[entry.highlight.tone] : null;
 
   const titleField = fieldMap.get(cardCfg.titleFieldKey);
   const rawTitleFull = titleField?.multiline
@@ -196,7 +199,7 @@ export function DynamicEntryCard({
             <View style={styles.relationsStrip}>
               {allForwardRefs.slice(0, 2).map((ref) => (
                 <View key={`${ref.fieldKey}-${ref.id}`} style={styles.relChip}>
-                  <Feather name="link-2" size={11} color={Palette.brand} />
+                  <Feather name="link-2" size={11} color={colors.brand} />
                   <Text style={styles.relChipText} numberOfLines={1}>
                     {ref.libraryIcon} {ref.title}
                   </Text>
@@ -215,9 +218,9 @@ export function DynamicEntryCard({
                   }}
                   style={({ pressed }) => [styles.backlinkChip, pressed && { opacity: 0.72 }]}
                 >
-                  <Feather name="corner-down-right" size={11} color={Palette.inkSecondary} />
+                  <Feather name="corner-down-right" size={11} color={colors.inkSecondary} />
                   <Text style={styles.backlinkChipText}>关联 {entry.backlinks.length} 条</Text>
-                  <Feather name="chevron-right" size={11} color={Palette.inkMuted} />
+                  <Feather name="chevron-right" size={11} color={colors.inkMuted} />
                 </Pressable>
               ) : null}
             </View>
@@ -254,6 +257,7 @@ export function DynamicEntryCard({
 }
 
 export function DynamicCardEmptyState() {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.emptyBox}>
       <Text style={styles.emptyDesc}>点右上角「记一条」或在「日常」页随手记录</Text>
@@ -272,6 +276,7 @@ export function DynamicGalleryView({
   galleryConfig?: Partial<GalleryViewConfig>;
   onSelectEntry: (entryId: string) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const fieldMap = useMemo(() => new Map(library.fields.map((f) => [f.key, f])), [library.fields]);
   const galleryCfg = { ...library.views.gallery, ...galleryConfig };
   const coverKey =
@@ -351,6 +356,8 @@ export function DynamicCalendarView({
   calendarConfig?: Partial<CalendarViewConfig>;
   onSelectEntry: (entryId: string) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const calCfg = { ...library.views.calendar, ...calendarConfig };
   const dateKey =
     calCfg.dateFieldKey || library.fields.find((f) => f.type === 'date')?.key || '';
@@ -416,7 +423,7 @@ export function DynamicCalendarView({
               pressed && { opacity: 0.65, transform: [{ scale: 0.92 }] },
             ]}
           >
-            <Feather name="chevron-left" size={18} color={Palette.inkPrimary} />
+            <Feather name="chevron-left" size={18} color={colors.inkPrimary} />
           </Pressable>
           <View style={styles.calHeaderCenter}>
             <Text style={styles.calMonthTitle}>
@@ -448,7 +455,7 @@ export function DynamicCalendarView({
               pressed && { opacity: 0.65, transform: [{ scale: 0.92 }] },
             ]}
           >
-            <Feather name="chevron-right" size={18} color={Palette.inkPrimary} />
+            <Feather name="chevron-right" size={18} color={colors.inkPrimary} />
           </Pressable>
         </View>
 
@@ -499,7 +506,7 @@ export function DynamicCalendarView({
                   <View
                     style={[
                       styles.dayDot,
-                      selected && { backgroundColor: Palette.inkInverse },
+                      selected && { backgroundColor: colors.inkInverse },
                     ]}
                   />
                 ) : null}
@@ -546,360 +553,361 @@ export function DynamicCalendarView({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  cardEmbedded: {
-    backgroundColor: Palette.bgCanvas,
-    borderRadius: 14,
-    padding: 13,
-  },
-  cardPressed: {
-    opacity: 0.86,
-  },
-  cardMainRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  cardThumb: {
-    width: 60,
-    height: 76,
-    borderRadius: 10,
-    backgroundColor: Palette.bgSubtle,
-  },
-  cardThumbCompact: {
-    width: 52,
-    height: 66,
-    borderRadius: 9,
-    backgroundColor: Palette.bgSubtle,
-  },
-  cardBody: {
-    flex: 1,
-    gap: 6,
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  cardTitle: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  cardTitleEmbedded: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  badgesGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  badgePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  cardSubtitle: {
-    fontSize: 13,
-    color: Palette.inkSecondary,
-  },
-  cardSubtitleEmbedded: {
-    fontSize: 12,
-  },
-  relationsStrip: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 2,
-  },
-  relChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    maxWidth: 200,
-  },
-  relChipText: {
-    fontSize: 11,
-    color: Palette.brand,
-    fontWeight: '600',
-  },
-  backlinkChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.bgSubtle,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  backlinkChipText: {
-    fontSize: 11,
-    color: Palette.inkSecondary,
-    fontWeight: '600',
-  },
-  metricsFooter: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-    paddingTop: 8,
-    marginTop: 2,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  metricCell: {
-    gap: 1,
-  },
-  metricLabel: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  metricValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  embeddedMetricsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  embeddedMetricChip: {
-    backgroundColor: Palette.bgSurface,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-  },
-  embeddedMetricText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  emptyBox: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 28,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 6,
-  },
-  emptyDesc: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    textAlign: 'center',
-  },
-  galleryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  galleryCard: {
-    width: '48%',
-    minWidth: 152,
-    flexGrow: 1,
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  galleryPoster: {
-    width: '100%',
-    height: 184,
-    backgroundColor: Palette.bgSubtle,
-  },
-  galleryFallbackPoster: {
-    width: '100%',
-    height: 150,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 12,
-    gap: 6,
-  },
-  galleryFallbackEmoji: {
-    fontSize: 32,
-  },
-  galleryFallbackTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-    textAlign: 'center',
-  },
-  galleryMeta: {
-    padding: 12,
-    gap: 4,
-  },
-  galleryTopMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  galleryTitle: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  galleryBadge: {
-    fontSize: 11,
-    color: Palette.brand,
-    fontWeight: '600',
-  },
-  gallerySub: {
-    fontSize: 12,
-    color: Palette.inkSecondary,
-  },
-  galleryStars: {
-    fontSize: 13,
-    color: '#D97706',
-    marginTop: 2,
-  },
-  calWrap: {
-    gap: 12,
-  },
-  calCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 10,
-  },
-  calHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  calHeaderCenter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  todayJumpBtn: {
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  todayJumpText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  calNavBtn: {
-    padding: 6,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSubtle,
-  },
-  calMonthTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  weekRow: {
-    flexDirection: 'row',
-  },
-  weekLabel: {
-    flex: 1,
-    textAlign: 'center',
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  daysGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  dayCell: {
-    width: '14.285%',
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    gap: 2,
-  },
-  dayCellHasData: {
-    backgroundColor: Palette.brandSoft,
-  },
-  dayCellToday: {
-    borderWidth: 1.5,
-    borderColor: Palette.brand,
-  },
-  dayCellSelected: {
-    backgroundColor: Palette.brand,
-  },
-  dayNum: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  dayNumToday: {
-    color: Palette.brand,
-    fontWeight: '800',
-  },
-  dayNumSelected: {
-    color: Palette.inkInverse,
-    fontWeight: '700',
-  },
-  dayDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: Palette.brand,
-  },
-  calSubheading: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-    marginTop: 4,
-  },
-  calEntryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  calEntryLeft: {
-    flex: 1,
-    gap: 2,
-  },
-  calEntryTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  calEntryDate: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-  },
-  calEntryMetric: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    cardEmbedded: {
+      backgroundColor: colors.bgCanvas,
+      borderRadius: 14,
+      padding: 13,
+    },
+    cardPressed: {
+      opacity: 0.86,
+    },
+    cardMainRow: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    cardThumb: {
+      width: 60,
+      height: 76,
+      borderRadius: 10,
+      backgroundColor: colors.bgSubtle,
+    },
+    cardThumbCompact: {
+      width: 52,
+      height: 66,
+      borderRadius: 9,
+      backgroundColor: colors.bgSubtle,
+    },
+    cardBody: {
+      flex: 1,
+      gap: 6,
+    },
+    cardTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    cardTitle: {
+      flex: 1,
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    cardTitleEmbedded: {
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    badgesGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    badgePill: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
+    badgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    cardSubtitle: {
+      fontSize: 13,
+      color: colors.inkSecondary,
+    },
+    cardSubtitleEmbedded: {
+      fontSize: 12,
+    },
+    relationsStrip: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginTop: 2,
+    },
+    relChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+      maxWidth: 200,
+    },
+    relChipText: {
+      fontSize: 11,
+      color: colors.brand,
+      fontWeight: '600',
+    },
+    backlinkChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.bgSubtle,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+    },
+    backlinkChipText: {
+      fontSize: 11,
+      color: colors.inkSecondary,
+      fontWeight: '600',
+    },
+    metricsFooter: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 16,
+      paddingTop: 8,
+      marginTop: 2,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    metricCell: {
+      gap: 1,
+    },
+    metricLabel: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    metricValue: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    embeddedMetricsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    embeddedMetricChip: {
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 7,
+    },
+    embeddedMetricText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    emptyBox: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      padding: 28,
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 6,
+    },
+    emptyDesc: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      textAlign: 'center',
+    },
+    galleryGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 12,
+    },
+    galleryCard: {
+      width: '48%',
+      minWidth: 152,
+      flexGrow: 1,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      overflow: 'hidden',
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    galleryPoster: {
+      width: '100%',
+      height: 184,
+      backgroundColor: colors.bgSubtle,
+    },
+    galleryFallbackPoster: {
+      width: '100%',
+      height: 150,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 12,
+      gap: 6,
+    },
+    galleryFallbackEmoji: {
+      fontSize: 32,
+    },
+    galleryFallbackTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+      textAlign: 'center',
+    },
+    galleryMeta: {
+      padding: 12,
+      gap: 4,
+    },
+    galleryTopMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 6,
+    },
+    galleryTitle: {
+      flex: 1,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    galleryBadge: {
+      fontSize: 11,
+      color: colors.brand,
+      fontWeight: '600',
+    },
+    gallerySub: {
+      fontSize: 12,
+      color: colors.inkSecondary,
+    },
+    galleryStars: {
+      fontSize: 13,
+      color: '#D97706',
+      marginTop: 2,
+    },
+    calWrap: {
+      gap: 12,
+    },
+    calCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 10,
+    },
+    calHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    calHeaderCenter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    todayJumpBtn: {
+      backgroundColor: colors.brandSoft,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    todayJumpText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    calNavBtn: {
+      padding: 6,
+      borderRadius: 8,
+      backgroundColor: colors.bgSubtle,
+    },
+    calMonthTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    weekRow: {
+      flexDirection: 'row',
+    },
+    weekLabel: {
+      flex: 1,
+      textAlign: 'center',
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    daysGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+    },
+    dayCell: {
+      width: '14.285%',
+      height: 42,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 10,
+      gap: 2,
+    },
+    dayCellHasData: {
+      backgroundColor: colors.brandSoft,
+    },
+    dayCellToday: {
+      borderWidth: 1.5,
+      borderColor: colors.brand,
+    },
+    dayCellSelected: {
+      backgroundColor: colors.brand,
+    },
+    dayNum: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    dayNumToday: {
+      color: colors.brand,
+      fontWeight: '800',
+    },
+    dayNumSelected: {
+      color: colors.inkInverse,
+      fontWeight: '700',
+    },
+    dayDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: colors.brand,
+    },
+    calSubheading: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      marginTop: 4,
+    },
+    calEntryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.bgSurface,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    calEntryLeft: {
+      flex: 1,
+      gap: 2,
+    },
+    calEntryTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    calEntryDate: {
+      fontSize: 12,
+      color: colors.inkMuted,
+    },
+    calEntryMetric: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+  });

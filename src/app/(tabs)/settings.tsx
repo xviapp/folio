@@ -22,8 +22,13 @@ import {
 } from '@/ai/settings-store';
 import { TabPageHeader } from '@/components/layout/TabPageHeader';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Palette } from '@/constants/design-tokens';
-import { useRepository } from '@/context/omni-context';
+import {
+  type SegmentedTabOption,
+  SlidingSegmentedBar,
+} from '@/components/ui/SlidingSegmentedBar';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { readAtRevision, useRepository } from '@/context/omni-context';
+import { type ThemeMode, useTheme, useThemedStyles } from '@/context/theme-context';
 import type { SnapshotUndoImpact } from '@/db/models';
 import {
   exportBackupBundleToDevice,
@@ -40,9 +45,19 @@ const EFFORT_LABELS: Record<ReasoningEffort, string> = {
   max: '深度',
 };
 
+const THEME_OPTIONS: SegmentedTabOption[] = [
+  { key: 'system', label: '跟随系统', icon: 'smartphone' },
+  { key: 'light', label: '浅色', icon: 'sun' },
+  { key: 'dark', label: '深色', icon: 'moon' },
+];
+
+const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
+
 export default function SettingsScreen() {
   const nav = useSafeNavigation();
   const { repo, libraries, revision, hasApiKey, refreshApiKeyState } = useRepository();
+  const { colors, themeMode, setThemeMode } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -81,17 +96,14 @@ export default function SettingsScreen() {
   }, []);
 
   const snapshots = useMemo(
-    () => (!repo || revision < 0 ? [] : repo.listSnapshots()),
+    () => readAtRevision(repo, revision, (r) => r.listSnapshots(), []),
     [repo, revision]
   );
   const enabledLibraries = useMemo(() => libraries.filter((l) => l.isEnabled), [libraries]);
   const enabledCount = enabledLibraries.length;
-  const availableExtCount = useMemo(
-    () => (!repo || revision < 0 ? 0 : repo.listAvailableExtensionTemplates().length),
-    [repo, revision]
-  );
   const timelinePostCount = useMemo(
-    () => (!repo || revision < 0 ? 0 : repo.getTimelineSummaryStats().totalCount),
+    () =>
+      readAtRevision(repo, revision, (r) => r.getTimelineSummaryStats().totalCount, 0),
     [repo, revision]
   );
   const totalEntryCount = useMemo(
@@ -99,6 +111,17 @@ export default function SettingsScreen() {
     [enabledLibraries]
   );
   const visibleSnapshots = showAllSnapshots ? snapshots : snapshots.slice(0, 3);
+  const activeThemeIndex = Math.max(0, THEME_MODES.indexOf(themeMode));
+
+  const handleSelectEffort = (nextEffort: ReasoningEffort) => {
+    setEffort(nextEffort);
+    void saveAiPreferences({ architectEffort: nextEffort });
+  };
+
+  const handleToggleWebEnrich = (nextVal: boolean) => {
+    setEnableWebEnrich(nextVal);
+    void saveAiPreferences({ enableWebEnrich: nextVal });
+  };
 
   const handleSaveConfig = async () => {
     await saveDeepSeekApiKey(apiKey);
@@ -230,7 +253,7 @@ export default function SettingsScreen() {
               styles.banner,
               {
                 backgroundColor:
-                  feedback.type === 'ok' ? Palette.successSoft : Palette.dangerSoft,
+                  feedback.type === 'ok' ? colors.successSoft : colors.dangerSoft,
               },
             ]}
           >
@@ -239,7 +262,7 @@ export default function SettingsScreen() {
                 flex: 1,
                 fontSize: 13,
                 fontWeight: '700',
-                color: feedback.type === 'ok' ? Palette.success : Palette.danger,
+                color: feedback.type === 'ok' ? colors.success : colors.danger,
               }}
             >
               {feedback.text}
@@ -248,52 +271,59 @@ export default function SettingsScreen() {
               <Feather
                 name="x"
                 size={15}
-                color={feedback.type === 'ok' ? Palette.success : Palette.danger}
+                color={feedback.type === 'ok' ? colors.success : colors.danger}
               />
             </Pressable>
           </View>
         ) : null}
 
-        {/* 1. 本地数据概览 */}
+        {/* 1. 本地数据概览（点击可跳转对应页面） */}
         <View style={styles.summaryCard}>
           <View style={styles.summaryRow}>
-            <View style={styles.summaryCol}>
+            <Pressable
+              onPress={() => nav.push('/settings/categories' as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="查看并管理已启用分类"
+              style={({ pressed }) => [styles.summaryCol, pressed && { opacity: 0.72 }]}
+            >
               <Text style={styles.summaryNum}>{enabledCount}</Text>
               <Text style={styles.summaryLabel}>已启用分类</Text>
-            </View>
+            </Pressable>
             <View style={styles.summaryDivider} />
-            <View style={styles.summaryCol}>
+            <Pressable
+              onPress={() => nav.navigate('/(tabs)' as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="查看日常动态"
+              style={({ pressed }) => [styles.summaryCol, pressed && { opacity: 0.72 }]}
+            >
               <Text style={styles.summaryNum}>{timelinePostCount}</Text>
               <Text style={styles.summaryLabel}>日常动态</Text>
-            </View>
+            </Pressable>
             <View style={styles.summaryDivider} />
-            <View style={styles.summaryCol}>
+            <Pressable
+              onPress={() => nav.navigate('/(tabs)/topics' as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="查看专题记录"
+              style={({ pressed }) => [styles.summaryCol, pressed && { opacity: 0.72 }]}
+            >
               <Text style={styles.summaryNum}>{totalEntryCount}</Text>
               <Text style={styles.summaryLabel}>专题记录</Text>
-            </View>
+            </Pressable>
           </View>
         </View>
 
-        {/* 2. 日常记录与结构 */}
-        <Text style={styles.groupHeading}>日常记录与结构</Text>
-        <View style={styles.groupCard}>
-          <Pressable
-            onPress={() => nav.push('/settings/categories' as Href)}
-            style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.78 }]}
-            accessibilityLabel="分类与扩展模板管理"
-          >
-            <View style={[styles.rowIconWrap, { backgroundColor: Palette.brandSoft }]}>
-              <Feather name="layers" size={16} color={Palette.brand} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.rowTitle}>分类与扩展模板</Text>
-              <Text style={styles.rowSub}>
-                管理分类、扩展模板与字段视图（已启用 {enabledCount} 项
-                {availableExtCount > 0 ? ` · ${availableExtCount} 个扩展模板可启用` : ''}）
-              </Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={Palette.inkMuted} />
-          </Pressable>
+        {/* 2. 外观与主题切换 */}
+        <Text style={styles.groupHeading}>外观</Text>
+        <View style={styles.themeCard}>
+          <SlidingSegmentedBar
+            items={THEME_OPTIONS}
+            activeIndex={activeThemeIndex}
+            onSelect={(idx) => {
+              const target = THEME_MODES[idx];
+              if (target) setThemeMode(target);
+            }}
+            style={styles.themeBar}
+          />
         </View>
 
         {/* 3. 智能助手连接 */}
@@ -309,13 +339,13 @@ export default function SettingsScreen() {
             <View
               style={[
                 styles.rowIconWrap,
-                { backgroundColor: hasApiKey ? Palette.brandSoft : Palette.warningSoft },
+                { backgroundColor: hasApiKey ? colors.brandSoft : colors.warningSoft },
               ]}
             >
               <Feather
                 name="key"
                 size={16}
-                color={hasApiKey ? Palette.brand : Palette.warning}
+                color={hasApiKey ? colors.brand : colors.warning}
               />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
@@ -324,13 +354,13 @@ export default function SettingsScreen() {
                 <View
                   style={[
                     styles.statusPill,
-                    { backgroundColor: hasApiKey ? Palette.successSoft : Palette.warningSoft },
+                    { backgroundColor: hasApiKey ? colors.successSoft : colors.warningSoft },
                   ]}
                 >
                   <Text
                     style={[
                       styles.statusPillText,
-                      { color: hasApiKey ? Palette.success : Palette.warning },
+                      { color: hasApiKey ? colors.success : colors.warning },
                     ]}
                   >
                     {hasApiKey ? '已连接' : '未配置'}
@@ -346,7 +376,7 @@ export default function SettingsScreen() {
             <Feather
               name={aiExpanded ? 'chevron-up' : 'chevron-down'}
               size={18}
-              color={Palette.inkMuted}
+              color={colors.inkMuted}
             />
           </Pressable>
 
@@ -360,21 +390,21 @@ export default function SettingsScreen() {
                   secureTextEntry={!showKey}
                   autoCapitalize="none"
                   placeholder="输入 sk-... 密钥"
-                  placeholderTextColor={Palette.inkMuted}
+                  placeholderTextColor={colors.inkMuted}
                   style={[styles.input, { flex: 1 }]}
                 />
                 <Pressable onPress={() => setShowKey((s) => !s)} style={styles.eyeBtn}>
                   <Feather
                     name={showKey ? 'eye-off' : 'eye'}
                     size={17}
-                    color={Palette.inkSecondary}
+                    color={colors.inkSecondary}
                   />
                 </Pressable>
               </View>
 
               <View style={{ gap: 2 }}>
                 <Text style={styles.label}>AI 定制思考深度</Text>
-                <Text style={styles.rowSub}>用于分类结构设计与字段视图定制时的推理深度</Text>
+                <Text style={styles.rowSub}>点击立即生效，用于分类结构设计与字段视图定制</Text>
               </View>
               <View style={styles.effortRow}>
                 {(['low', 'high', 'max'] as ReasoningEffort[]).map((lv) => {
@@ -382,7 +412,7 @@ export default function SettingsScreen() {
                   return (
                     <Pressable
                       key={lv}
-                      onPress={() => setEffort(lv)}
+                      onPress={() => handleSelectEffort(lv)}
                       style={[styles.effortChip, active && styles.effortChipActive]}
                     >
                       <Text style={[styles.effortText, active && styles.effortTextActive]}>
@@ -402,8 +432,8 @@ export default function SettingsScreen() {
                 </View>
                 <Switch
                   value={enableWebEnrich}
-                  onValueChange={setEnableWebEnrich}
-                  trackColor={{ false: Palette.borderStrong, true: Palette.brand }}
+                  onValueChange={handleToggleWebEnrich}
+                  trackColor={{ false: colors.borderStrong, true: colors.brand }}
                 />
               </View>
 
@@ -420,7 +450,7 @@ export default function SettingsScreen() {
                 <Feather
                   name={showAdvancedUrl ? 'chevron-up' : 'chevron-down'}
                   size={14}
-                  color={Palette.inkMuted}
+                  color={colors.inkMuted}
                 />
               </Pressable>
 
@@ -430,14 +460,14 @@ export default function SettingsScreen() {
                   onChangeText={setBaseUrl}
                   autoCapitalize="none"
                   placeholder="https://api.deepseek.com"
-                  placeholderTextColor={Palette.inkMuted}
+                  placeholderTextColor={colors.inkMuted}
                   style={styles.input}
                 />
               ) : null}
 
               <View style={styles.btnRow}>
                 <Pressable onPress={handleSaveConfig} style={styles.saveBtn}>
-                  <Text style={styles.saveBtnText}>保存</Text>
+                  <Text style={styles.saveBtnText}>保存密钥</Text>
                 </Pressable>
                 <Pressable
                   disabled={testing}
@@ -445,9 +475,9 @@ export default function SettingsScreen() {
                   style={[styles.testBtn, testing && { opacity: 0.5 }]}
                 >
                   {testing ? (
-                    <ActivityIndicator size="small" color={Palette.brand} />
+                    <ActivityIndicator size="small" color={colors.brand} />
                   ) : (
-                    <Feather name="check-circle" size={14} color={Palette.brand} />
+                    <Feather name="check-circle" size={14} color={colors.brand} />
                   )}
                   <Text style={styles.testBtnText}>测试连接</Text>
                 </Pressable>
@@ -456,12 +486,12 @@ export default function SettingsScreen() {
           ) : null}
         </View>
 
-        {/* 3. 最近操作记录 */}
+        {/* 4. 最近操作记录 */}
         <Text style={styles.groupHeading}>最近操作记录</Text>
         <View style={styles.groupCard}>
           {snapshots.length === 0 ? (
             <View style={styles.emptySnapRow}>
-              <Feather name="rotate-ccw" size={15} color={Palette.inkMuted} />
+              <Feather name="rotate-ccw" size={15} color={colors.inkMuted} />
               <Text style={styles.rowSub}>暂无操作记录</Text>
             </View>
           ) : (
@@ -503,15 +533,15 @@ export default function SettingsScreen() {
           )}
         </View>
 
-        {/* 4. 数据与备份 */}
+        {/* 5. 数据与备份 */}
         <Text style={styles.groupHeading}>数据与备份</Text>
         <View style={styles.groupCard}>
           <Pressable
             onPress={handleExportJson}
             style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.78 }]}
           >
-            <View style={[styles.rowIconWrap, { backgroundColor: Palette.brandSoft }]}>
-              <Feather name="download" size={16} color={Palette.brand} />
+            <View style={[styles.rowIconWrap, { backgroundColor: colors.brandSoft }]}>
+              <Feather name="download" size={16} color={colors.brand} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <View style={styles.titleWithDot}>
@@ -521,15 +551,15 @@ export default function SettingsScreen() {
                     styles.statusPill,
                     {
                       backgroundColor: needsBackupHint
-                        ? Palette.warningSoft
-                        : Palette.successSoft,
+                        ? colors.warningSoft
+                        : colors.successSoft,
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.statusPillText,
-                      { color: needsBackupHint ? Palette.warning : Palette.success },
+                      { color: needsBackupHint ? colors.warning : colors.success },
                     ]}
                   >
                     {backupStatusLabel}
@@ -542,7 +572,7 @@ export default function SettingsScreen() {
                   : '将所有日常动态、分类记录和统计打包留存'}
               </Text>
             </View>
-            <Feather name="chevron-right" size={18} color={Palette.inkMuted} />
+            <Feather name="chevron-right" size={18} color={colors.inkMuted} />
           </Pressable>
 
           <View style={styles.rowDivider} />
@@ -551,14 +581,14 @@ export default function SettingsScreen() {
             onPress={handleImportJson}
             style={({ pressed }) => [styles.listRow, pressed && { opacity: 0.78 }]}
           >
-            <View style={[styles.rowIconWrap, { backgroundColor: Palette.infoSoft }]}>
-              <Feather name="upload" size={16} color={Palette.info} />
+            <View style={[styles.rowIconWrap, { backgroundColor: colors.infoSoft }]}>
+              <Feather name="upload" size={16} color={colors.info} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={styles.rowTitle}>从备份恢复</Text>
               <Text style={styles.rowSub}>选择之前导出的 JSON 备份文件恢复</Text>
             </View>
-            <Feather name="chevron-right" size={18} color={Palette.inkMuted} />
+            <Feather name="chevron-right" size={18} color={colors.inkMuted} />
           </Pressable>
         </View>
 
@@ -579,288 +609,302 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Palette.bgCanvas,
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    width: '100%',
-    maxWidth: 880,
-    alignSelf: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 4,
-    paddingBottom: 40,
-    gap: 12,
-  },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
-  summaryCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  summaryCol: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  summaryNum: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-    letterSpacing: -0.5,
-  },
-  summaryLabel: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-    fontWeight: '600',
-  },
-  summaryDivider: {
-    width: 1,
-    height: 28,
-    backgroundColor: Palette.borderHairline,
-  },
-  groupHeading: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkMuted,
-    marginTop: 6,
-    marginLeft: 4,
-  },
-  groupCard: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    overflow: 'hidden',
-  },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-  },
-  rowDivider: {
-    height: 1,
-    backgroundColor: Palette.borderHairline,
-    marginLeft: 63,
-  },
-  rowIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleWithDot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  rowTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  rowSub: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-    lineHeight: 17,
-  },
-  statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  statusPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  expandedForm: {
-    paddingHorizontal: 15,
-    paddingBottom: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-    gap: 11,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  keyInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  input: {
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: Palette.inkPrimary,
-  },
-  eyeBtn: {
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: Palette.bgSubtle,
-  },
-  effortRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  effortChip: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: Palette.bgCanvas,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    alignItems: 'center',
-  },
-  effortChipActive: {
-    backgroundColor: Palette.brand,
-    borderColor: Palette.brand,
-  },
-  effortText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.inkSecondary,
-  },
-  effortTextActive: {
-    color: Palette.inkInverse,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingTop: 2,
-  },
-  switchTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  advancedToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    alignSelf: 'flex-start',
-    paddingVertical: 2,
-  },
-  advancedToggleText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 2,
-  },
-  saveBtn: {
-    flex: 1,
-    backgroundColor: Palette.brand,
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: {
-    color: Palette.inkInverse,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  testBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Palette.brandSoft,
-    paddingVertical: 11,
-    borderRadius: 12,
-  },
-  testBtnText: {
-    color: Palette.brand,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  emptySnapRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 15,
-  },
-  snapRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  snapTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  snapTime: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-  },
-  undoBtn: {
-    backgroundColor: Palette.warningSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  undoBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.warning,
-  },
-  undoneTag: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-  },
-  expandListBtn: {
-    alignItems: 'center',
-    paddingVertical: 11,
-    borderTopWidth: 1,
-    borderTopColor: Palette.borderHairline,
-  },
-  expandListText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
-  versionFoot: {
-    textAlign: 'center',
-    fontSize: 12,
-    color: Palette.inkMuted,
-    marginTop: 8,
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bgCanvas,
+    },
+    scroll: {
+      flex: 1,
+    },
+    container: {
+      width: '100%',
+      maxWidth: 880,
+      alignSelf: 'center',
+      paddingHorizontal: 18,
+      paddingTop: 4,
+      paddingBottom: 40,
+      gap: 12,
+    },
+    banner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 14,
+    },
+    summaryCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 20,
+      paddingVertical: 14,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    summaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    summaryCol: {
+      flex: 1,
+      alignItems: 'center',
+      paddingVertical: 2,
+      gap: 2,
+    },
+    summaryNum: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+      letterSpacing: -0.5,
+    },
+    summaryLabel: {
+      fontSize: 12,
+      color: colors.inkMuted,
+      fontWeight: '600',
+    },
+    summaryDivider: {
+      width: 1,
+      height: 28,
+      backgroundColor: colors.borderHairline,
+    },
+    themeCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      padding: 8,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+    },
+    themeBar: {
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 0,
+    },
+    groupHeading: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkMuted,
+      marginTop: 6,
+      marginLeft: 4,
+    },
+    groupCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      overflow: 'hidden',
+    },
+    listRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 15,
+      paddingVertical: 14,
+    },
+    rowDivider: {
+      height: 1,
+      backgroundColor: colors.borderHairline,
+      marginLeft: 63,
+    },
+    rowIconWrap: {
+      width: 36,
+      height: 36,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    titleWithDot: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    rowTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    rowSub: {
+      fontSize: 12,
+      color: colors.inkMuted,
+      lineHeight: 17,
+    },
+    statusPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+    },
+    statusPillText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    expandedForm: {
+      paddingHorizontal: 15,
+      paddingBottom: 16,
+      paddingTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+      gap: 11,
+    },
+    label: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    keyInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    input: {
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      borderRadius: 12,
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+      fontSize: 14,
+      color: colors.inkPrimary,
+    },
+    eyeBtn: {
+      padding: 10,
+      borderRadius: 12,
+      backgroundColor: colors.bgSubtle,
+    },
+    effortRow: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    effortChip: {
+      flex: 1,
+      paddingVertical: 9,
+      borderRadius: 10,
+      backgroundColor: colors.bgCanvas,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      alignItems: 'center',
+    },
+    effortChipActive: {
+      backgroundColor: colors.brand,
+      borderColor: colors.brand,
+    },
+    effortText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+    },
+    effortTextActive: {
+      color: colors.inkInverse,
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingTop: 2,
+    },
+    switchTitle: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    advancedToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      alignSelf: 'flex-start',
+      paddingVertical: 2,
+    },
+    advancedToggleText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    btnRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 2,
+    },
+    saveBtn: {
+      flex: 1,
+      backgroundColor: colors.brand,
+      paddingVertical: 11,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveBtnText: {
+      color: colors.inkInverse,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    testBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: colors.brandSoft,
+      paddingVertical: 11,
+      borderRadius: 12,
+    },
+    testBtnText: {
+      color: colors.brand,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    emptySnapRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 15,
+    },
+    snapRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 15,
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    snapTitle: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    snapTime: {
+      fontSize: 11,
+      color: colors.inkMuted,
+    },
+    undoBtn: {
+      backgroundColor: colors.warningSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    undoBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.warning,
+    },
+    undoneTag: {
+      fontSize: 12,
+      color: colors.inkMuted,
+    },
+    expandListBtn: {
+      alignItems: 'center',
+      paddingVertical: 11,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderHairline,
+    },
+    expandListText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand,
+    },
+    versionFoot: {
+      textAlign: 'center',
+      fontSize: 12,
+      color: colors.inkMuted,
+      marginTop: 8,
+    },
+  });

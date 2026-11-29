@@ -12,8 +12,9 @@ import Svg, {
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
-import { ChartSeriesColors, Palette, ToneMap } from '@/constants/design-tokens';
-import { useRepository } from '@/context/omni-context';
+import type { ThemeTokens } from '@/constants/design-tokens';
+import { readAtRevision, useRepository } from '@/context/omni-context';
+import { useTheme, useThemedStyles } from '@/context/theme-context';
 import type { DashboardWidget } from '@/schema/view-dsl';
 
 interface SqlWidgetCardProps {
@@ -65,24 +66,35 @@ export function SqlWidgetCard({
   paused = false,
 }: SqlWidgetCardProps) {
   const { repo, revision } = useRepository();
-  const tone = ToneMap[widget.accentTone ?? 'teal'] ?? ToneMap.teal;
+  const { colors, tones, charts } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const tone = tones[widget.accentTone ?? 'teal'] ?? tones.teal;
 
   const [syncedRevision, setSyncedRevision] = useState(revision);
   if (!paused && syncedRevision !== revision) {
     setSyncedRevision(revision);
   }
 
-  const queryOutcome = useMemo(() => {
-    if (!repo || syncedRevision < 0) {
-      return { rows: [] as Array<Record<string, unknown>>, error: null as string | null };
-    }
-    try {
-      const rows = repo.executeReadOnlyQuery(widget.readonlySql);
-      return { rows, error: null };
-    } catch (err) {
-      return { rows: [], error: err instanceof Error ? err.message : String(err) };
-    }
-  }, [repo, syncedRevision, widget.readonlySql]);
+  const queryOutcome = useMemo(
+    () =>
+      readAtRevision(
+        repo,
+        syncedRevision,
+        (r) => {
+          try {
+            const rows = r.executeReadOnlyQuery(widget.readonlySql);
+            return { rows, error: null as string | null };
+          } catch (err) {
+            return {
+              rows: [] as Array<Record<string, unknown>>,
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+        },
+        { rows: [] as Array<Record<string, unknown>>, error: null as string | null }
+      ),
+    [repo, syncedRevision, widget.readonlySql]
+  );
 
   const { rows, error } = queryOutcome;
 
@@ -99,7 +111,7 @@ export function SqlWidgetCard({
             <Feather
               name={compact ? 'chevron-left' : 'chevron-up'}
               size={14}
-              color={Palette.inkSecondary}
+              color={colors.inkSecondary}
             />
           </Pressable>
           <Pressable
@@ -111,7 +123,7 @@ export function SqlWidgetCard({
             <Feather
               name={compact ? 'chevron-right' : 'chevron-down'}
               size={14}
-              color={Palette.inkSecondary}
+              color={colors.inkSecondary}
             />
           </Pressable>
         </View>
@@ -132,7 +144,7 @@ export function SqlWidgetCard({
 
       {onDelete && (manageMode || !onToggleOverview) ? (
         <Pressable hitSlop={8} onPress={() => onDelete(widget.id)} style={styles.iconBtn}>
-          <Feather name="trash-2" size={14} color={Palette.danger} />
+          <Feather name="trash-2" size={14} color={colors.danger} />
         </Pressable>
       ) : null}
 
@@ -181,7 +193,7 @@ export function SqlWidgetCard({
     return {
       label: String(xVal ?? `项${idx + 1}`),
       value: Number.isFinite(yVal) ? Math.max(0, yVal) : 0,
-      color: ChartSeriesColors[idx % ChartSeriesColors.length],
+      color: charts[idx % charts.length],
     };
   });
 
@@ -206,7 +218,7 @@ export function SqlWidgetCard({
         <View style={styles.pieRow}>
           <View style={styles.pieRingBox}>
             <Svg width={124} height={124} viewBox="0 0 124 124">
-              <Circle cx={62} cy={62} r={44} stroke={Palette.bgSubtle} strokeWidth={16} fill="none" />
+              <Circle cx={62} cy={62} r={44} stroke={colors.bgSubtle} strokeWidth={16} fill="none" />
               {sumVal > 0 &&
                 (() => {
                   let cursor = 0;
@@ -262,8 +274,8 @@ export function SqlWidgetCard({
                 <Stop offset="100%" stopColor={tone.solid} stopOpacity={0.01} />
               </LinearGradient>
             </Defs>
-            <Line x1={12} y1={124} x2={308} y2={124} stroke={Palette.borderHairline} strokeWidth={1} />
-            <Line x1={12} y1={74} x2={308} y2={74} stroke={Palette.borderHairline} strokeDasharray="3,3" strokeWidth={1} />
+            <Line x1={12} y1={124} x2={308} y2={124} stroke={colors.borderHairline} strokeWidth={1} />
+            <Line x1={12} y1={74} x2={308} y2={74} stroke={colors.borderHairline} strokeDasharray="3,3" strokeWidth={1} />
             {points.length > 0 &&
               (() => {
                 const coords = points.map((p, idx) => ({
@@ -307,7 +319,7 @@ export function SqlWidgetCard({
                             cx={c.x}
                             cy={c.y}
                             r={idx === lastIdx ? 4.5 : 3.5}
-                            fill={Palette.bgSurface}
+                            fill={colors.bgSurface}
                             stroke={tone.solid}
                             strokeWidth={2.5}
                           />
@@ -372,210 +384,211 @@ export function SqlWidgetCard({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: Palette.bgSurface,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Palette.borderHairline,
-    gap: 12,
-  },
-  cardCompact: {
-    width: '48.2%',
-    padding: 14,
-  },
-  pieRingBox: {
-    width: 124,
-    height: 124,
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pieCenterOverlay: {
-    position: 'absolute',
-    width: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 1,
-  },
-  pieCenterLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Palette.inkMuted,
-  },
-  pieCenterVal: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: Palette.inkPrimary,
-    textAlign: 'center',
-  },
-  cardManage: {
-    borderColor: Palette.borderStrong,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  moveGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  moveBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionDisabled: {
-    opacity: 0.3,
-  },
-  starBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Palette.bgSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  starBtnActive: {
-    backgroundColor: '#FEF3C7',
-  },
-  starGlyph: {
-    fontSize: 15,
-    color: Palette.inkMuted,
-    lineHeight: 18,
-  },
-  starGlyphActive: {
-    color: '#D97706',
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  titleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  kpiLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
-  chartTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: Palette.inkMuted,
-  },
-  kpiValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    marginTop: 2,
-  },
-  iconBtn: {
-    padding: 4,
-  },
-  pinBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  pinText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  errorText: {
-    fontSize: 12,
-    color: Palette.danger,
-  },
-  emptyText: {
-    fontSize: 13,
-    color: Palette.inkMuted,
-    paddingVertical: 12,
-  },
-  pieRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  legendCol: {
-    flex: 1,
-    gap: 7,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendLabel: {
-    flex: 1,
-    fontSize: 12,
-    color: Palette.inkSecondary,
-  },
-  legendVal: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkPrimary,
-  },
-  lineWrap: {
-    gap: 4,
-  },
-  axisLabelsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-  },
-  axisLabel: {
-    fontSize: 11,
-    color: Palette.inkMuted,
-    maxWidth: 52,
-  },
-  barList: {
-    gap: 10,
-  },
-  barRow: {
-    gap: 4,
-  },
-  barTopLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  barLabel: {
-    flex: 1,
-    fontSize: 13,
-    color: Palette.inkSecondary,
-    fontWeight: '500',
-  },
-  barValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Palette.inkPrimary,
-  },
-  barTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Palette.bgSubtle,
-    overflow: 'hidden',
-  },
-});
+const createStyles = ({ colors }: ThemeTokens) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: 16,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: colors.borderHairline,
+      gap: 12,
+    },
+    cardCompact: {
+      width: '48.2%',
+      padding: 14,
+    },
+    pieRingBox: {
+      width: 124,
+      height: 124,
+      position: 'relative',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pieCenterOverlay: {
+      position: 'absolute',
+      width: 68,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 1,
+    },
+    pieCenterLabel: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: colors.inkMuted,
+    },
+    pieCenterVal: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+      textAlign: 'center',
+    },
+    cardManage: {
+      borderColor: colors.borderStrong,
+    },
+    actionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    moveGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    moveBtn: {
+      width: 26,
+      height: 26,
+      borderRadius: 8,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    actionDisabled: {
+      opacity: 0.3,
+    },
+    starBtn: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: colors.bgSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    starBtnActive: {
+      backgroundColor: colors.warningSoft,
+    },
+    starGlyph: {
+      fontSize: 15,
+      color: colors.inkMuted,
+      lineHeight: 18,
+    },
+    starGlyphActive: {
+      color: colors.warning,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    titleWrap: {
+      flex: 1,
+      gap: 2,
+    },
+    kpiLabel: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+    },
+    chartTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    subtitle: {
+      fontSize: 12,
+      color: colors.inkMuted,
+    },
+    kpiValue: {
+      fontSize: 24,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      marginTop: 2,
+    },
+    iconBtn: {
+      padding: 4,
+    },
+    pinBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    pinText: {
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    errorText: {
+      fontSize: 12,
+      color: colors.danger,
+    },
+    emptyText: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      paddingVertical: 12,
+    },
+    pieRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+    },
+    legendCol: {
+      flex: 1,
+      gap: 7,
+    },
+    legendItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    legendDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
+    legendLabel: {
+      flex: 1,
+      fontSize: 12,
+      color: colors.inkSecondary,
+    },
+    legendVal: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    lineWrap: {
+      gap: 4,
+    },
+    axisLabelsRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingHorizontal: 8,
+    },
+    axisLabel: {
+      fontSize: 11,
+      color: colors.inkMuted,
+      maxWidth: 52,
+    },
+    barList: {
+      gap: 10,
+    },
+    barRow: {
+      gap: 4,
+    },
+    barTopLine: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 8,
+    },
+    barLabel: {
+      flex: 1,
+      fontSize: 13,
+      color: colors.inkSecondary,
+      fontWeight: '500',
+    },
+    barValue: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.inkPrimary,
+    },
+    barTrack: {
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.bgSubtle,
+      overflow: 'hidden',
+    },
+  });
