@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { runAnalystAgent, runArchitectAgent } from '../src/ai/agents';
 import {
   buildAnalystSystemPrompt,
+  buildArchitectSystemPrompt,
   buildDatabaseCatalogPrompt,
   buildTimelineOrganizeSystemPrompt,
 } from '../src/ai/prompts';
@@ -14,13 +16,24 @@ import {
 } from '../src/ai/schemas';
 import {
   buildContextualExamples,
-  getDefaultModeForScene,
-  getModeOptionsForScene,
+  getPrimarySendLabel,
+  getRoleSafetyHint,
   getSceneHeaderConfig,
-  INTENT_LABELS,
+  getSceneInputPlaceholder,
+  resolveRoleForScene,
 } from '../src/components/ai/omni-capture/scene-config';
 import { OmniRepository } from '../src/db/repository';
 import { sanitizeReadOnlySql, type SqlParam, type SyncSqlDriver } from '../src/db/types';
+import {
+  collectReferencedExistingEntryIds,
+  extractRelationTokens,
+  isBatchRefToken,
+  makeDraftRefToken,
+  normalizeCaptureDrafts,
+  parseBatchRefToken,
+  resolveDraftDataForCommit,
+  resolveRelationToken,
+} from '../src/engine/capture-drafts';
 import {
   isTimelinePostOrganizing,
   organizePendingTimelinePosts,
@@ -867,32 +880,287 @@ describe('5. organizePendingTimelinePosts batch flow & foreground de-architect c
     assert.equal(repo.getTimelinePostById(pNoKey)?.status, 'pending');
   });
 
-  it('hides architect mode across all foreground scenes and enables it only in settings', () => {
-    assert.equal(INTENT_LABELS.architect, '定制分类');
+  it('refuses re-organizing topic_sync posts and skips them in batch organization', async () => {
+    const { repo } = createSeededRepo();
+    const billsBefore = repo.listHydratedEntries('daily_bills').length;
 
-    const foregroundScenes = ['home', 'stats', 'library', 'entry'] as const;
-    for (const scene of foregroundScenes) {
-      const options = getModeOptionsForScene(scene);
-      assert.ok(
-        options.every((opt) => opt.mode !== 'architect'),
-        `scene "${scene}" must not expose architect mode`
-      );
-      const examples = buildContextualExamples({
-        scene,
-        mode: getDefaultModeForScene(scene),
-        childLibs: [],
-        reverseRelLibs: [],
-      });
-      assert.ok(
-        examples.every((ex) => ex.mode !== 'architect'),
-        `scene "${scene}" examples must not expose architect`
-      );
+    const createdBillId = repo.createEntry('daily_bills', {
+      title: '同步测试午餐',
+      amount: 38,
+      category: '餐饮美食',
+      pay_account: '微信',
+      spent_at: '2026-11-28',
+    });
+    assert.equal(repo.listHydratedEntries('daily_bills').length, billsBefore + 1);
+
+    const topicSyncPost = repo
+      .listTimelinePosts()
+      .find((p) => p.source === 'topic_sync' && p.links.some((l) => l.entryId === createdBillId));
+    assert.ok(topicSyncPost, 'createEntry must auto-sync a topic_sync timeline post');
+
+    let aiCalled = false;
+    const outcome = await organizeTimelinePost(repo, topicSyncPost.id, {
+      replaceExistingCreated: true,
+      hasApiKeyOverride: true,
+      aiRunner: async () => {
+        aiCalled = true;
+        return {
+          narrative: 'should never run',
+          drafts: [
+            {
+              librarySlug: 'daily_bills',
+              reason: 'duplicate',
+              data: { title: '重复账单', amount: 38, category: '餐饮美食', spent_at: '2026-11-28' },
+            },
+          ],
+          referencedEntryIds: [],
+          assistantNote: '',
+        };
+      },
+    });
+
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) {
+      assert.equal(outcome.reason, 'error');
+      assert.equal(outcome.message, '专题同步动态无需重新智能整理');
+    }
+    assert.equal(aiCalled, false, 'topic_sync refusal must never call aiRunner');
+    assert.equal(
+      repo.listHydratedEntries('daily_bills').length,
+      billsBefore + 1,
+      'topic_sync refusal must not duplicate entries'
+    );
+    const untouchedPost = repo.getTimelinePostById(topicSyncPost.id);
+    assert.equal(untouchedPost?.status, 'organized');
+    assert.equal(untouchedPost?.errorMessage, null);
+
+    // Even if a topic_sync post is somehow marked pending, batch organize must skip it
+    repo.updateTimelinePost(topicSyncPost.id, { status: 'pending' });
+    const batchRes = await organizePendingTimelinePosts(repo, {
+      hasApiKeyOverride: true,
+      aiRunner: async () => {
+        aiCalled = true;
+        throw new Error('should not process topic_sync in batch');
+      },
+    });
+    assert.equal(batchRes.total, 0);
+    assert.equal(aiCalled, false);
+  });
+
+  it('resolves modal scenes strictly to dedicated analyst & architect roles with clean daily copy', () => {
+    const { repo } = createSeededRepo();
+    const billsLib = repo.getLibraryBySlug('daily_bills')!;
+    const legacyCaptureWords = /(随手说|全能管家|随行助理|记一笔)/;
+
+    const nonSettingsScenes = ['stats', 'home', 'library', 'entry'] as const;
+    for (const scene of nonSettingsScenes) {
+      assert.equal(resolveRoleForScene(scene), 'analyst');
+      const header = getSceneHeaderConfig(scene);
+      assert.equal(header.roleBadge, '数据分析师');
+      assert.doesNotMatch(header.title, legacyCaptureWords);
+      assert.doesNotMatch(getSceneInputPlaceholder({ scene }), legacyCaptureWords);
+
+      const examples = buildContextualExamples({ scene });
+      assert.ok(examples.length >= 3);
+      for (const ex of examples) {
+        assert.doesNotMatch(ex.tag, legacyCaptureWords);
+        assert.doesNotMatch(ex.text, legacyCaptureWords);
+      }
     }
 
-    assert.equal(getDefaultModeForScene('settings'), 'architect');
-    assert.deepEqual(getModeOptionsForScene('settings'), [
-      { mode: 'architect', label: '定制分类', icon: 'sliders' },
+    assert.equal(getPrimarySendLabel('analyst'), '开始分析');
+    assert.equal(getRoleSafetyHint('analyst'), '仅只读查询本地记录，不会改动数据');
+
+    assert.equal(resolveRoleForScene('settings'), 'architect');
+    assert.equal(getSceneHeaderConfig('settings').roleBadge, '分类结构定制师');
+    assert.equal(getSceneHeaderConfig('settings', billsLib).title, `定制分类 · ${billsLib.name}`);
+    assert.equal(getPrimarySendLabel('architect'), '生成方案');
+    assert.equal(getRoleSafetyHint('architect'), '先预览分类与字段变更差异，确认后再应用');
+    assert.match(getSceneInputPlaceholder({ scene: 'settings', targetLib: billsLib }), /消费记录/);
+
+    const targetedExamples = buildContextualExamples({ scene: 'settings', targetLib: billsLib });
+    assert.ok(targetedExamples.length >= 2);
+    assert.ok(targetedExamples.every((ex) => ex.text.includes(billsLib.name)));
+
+    const globalSettingsExamples = buildContextualExamples({ scene: 'settings' });
+    assert.ok(globalSettingsExamples.some((ex) => ex.text.includes('消费记录')));
+    assert.ok(globalSettingsExamples.some((ex) => ex.text.includes('物品与购物')));
+  });
+});
+
+describe('6. Enabled-only AI Analyst catalog, compact Architect prompt & streamlined capture-drafts', () => {
+  it('filters disabled libraries and disabled child libraries out of runAnalystAgent prompts', async () => {
+    const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('media_vault');
+    repo.setLibraryPreferences('media_vault', { isEnabled: false });
+    repo.setLibraryPreferences('reading_logs', { isEnabled: false });
+
+    let capturedSystem = '';
+    let capturedUser = '';
+    const answer = await runAnalystAgent(repo, '统计阅读书架和消费数据', undefined, {
+      targetLibrarySlug: 'books',
+      toolLoopRunner: async (params) => {
+        capturedSystem = String(params.initialMessages[0]?.content ?? '');
+        capturedUser = String(params.initialMessages[1]?.content ?? '');
+        return {
+          finalContent: JSON.stringify({
+            markdownInsight: '统计完成。',
+          }),
+          lastReasoning: '',
+        };
+      },
+    });
+
+    assert.equal(answer.markdownInsight, '统计完成。');
+    assert.ok(capturedSystem.includes('v_daily_bills'));
+    assert.ok(capturedSystem.includes('v_books'));
+    assert.ok(!capturedSystem.includes('v_media_vault'), 'Disabled library must not leak into Analyst catalog');
+    assert.ok(!capturedSystem.includes('v_reading_logs'), 'Disabled child library must not leak into Analyst catalog');
+    assert.ok(capturedUser.includes('v_books'));
+    assert.ok(
+      !capturedUser.includes('v_reading_logs'),
+      'Disabled child library must not leak into Analyst focusContext'
+    );
+
+    // Focusing a disabled targetLibrarySlug must not leak its view into focusContext either
+    let disabledFocusUser = '';
+    await runAnalystAgent(repo, '查看统计', undefined, {
+      targetLibrarySlug: 'media_vault',
+      toolLoopRunner: async (params) => {
+        disabledFocusUser = String(params.initialMessages[1]?.content ?? '');
+        return {
+          finalContent: JSON.stringify({ markdownInsight: '无数据。' }),
+          lastReasoning: '',
+        };
+      },
+    });
+    assert.ok(
+      !disabledFocusUser.includes('v_media_vault'),
+      'Disabled targetLibrarySlug must not be injected into Analyst focusContext'
+    );
+  });
+
+  it('feeds full JSON only for enabled libraries + compact summary for disabled libraries in runArchitectAgent', async () => {
+    const { repo } = createSeededRepo();
+    repo.installExtensionTemplate('media_vault');
+    repo.setLibraryPreferences('media_vault', { isEnabled: false });
+
+    const archPrompt = buildArchitectSystemPrompt('{"type":"object"}');
+    assert.match(archPrompt, /isEnabled/);
+    assert.match(archPrompt, /autoSyncTimeline/);
+
+    let capturedUserMsg = '';
+    const plan = await runArchitectAgent(repo, '给消费记录加个备注字段', undefined, {
+      chatRunner: async (options) => {
+        capturedUserMsg = String(options.messages[1]?.content ?? '');
+        return {
+          message: {
+            role: 'assistant',
+            content: JSON.stringify({
+              summary: '保持结构不变',
+              libraries: [],
+              dashboardWidgets: [],
+            }),
+          },
+        };
+      },
+    });
+
+    assert.equal(plan.summary, '保持结构不变');
+    assert.ok(capturedUserMsg.includes('"slug":"daily_bills"'));
+    assert.ok(capturedUserMsg.includes('"slug":"media_vault","name":"影视游","isEnabled":false'));
+    assert.ok(
+      !capturedUserMsg.includes('"work_title"'),
+      'Disabled library fields must be omitted from Architect prompt to save tokens'
+    );
+
+    // When explicitly targeting a disabled library in Settings, its full fields ARE included for safe editing
+    let focusedDisabledMsg = '';
+    await runArchitectAgent(repo, '给影视游加一个导演字段', undefined, {
+      targetLibrarySlug: 'media_vault',
+      chatRunner: async (options) => {
+        focusedDisabledMsg = String(options.messages[1]?.content ?? '');
+        return {
+          message: {
+            role: 'assistant',
+            content: JSON.stringify({
+              summary: 'ok',
+              libraries: [],
+              dashboardWidgets: [],
+            }),
+          },
+        };
+      },
+    });
+    assert.ok(focusedDisabledMsg.includes('"work_title"'));
+  });
+
+  it('supports lean @prev/@draft normalization, relation resolution, and atomic commit payload resolution', () => {
+    const { repo } = createSeededRepo();
+    const libMap = new Map(repo.listLibraries().map((l) => [l.slug, l]));
+    const existingBook = repo.listHydratedEntries('books')[0];
+    assert.ok(existingBook);
+
+    assert.equal(isBatchRefToken('@prev:0'), true);
+    assert.equal(isBatchRefToken(' @draft:dft_1 '), true);
+    assert.equal(isBatchRefToken(existingBook.id), false);
+    assert.deepEqual(parseBatchRefToken('@prev:2'), { kind: 'prev', index: 2, raw: '@prev:2' });
+    assert.deepEqual(parseBatchRefToken('@prev:abc'), { kind: 'malformed', raw: '@prev:abc' });
+    assert.deepEqual(parseBatchRefToken('@draft:'), { kind: 'malformed', raw: '@draft:' });
+    assert.deepEqual(extractRelationTokens(` ${existingBook.id}, @prev:0 `), [
+      existingBook.id,
+      '@prev:0',
     ]);
-    assert.equal(getSceneHeaderConfig('settings').roleBadge, '定制分类');
+
+    const normalized = normalizeCaptureDrafts(
+      [
+        {
+          librarySlug: 'books',
+          reason: '新书',
+          data: { book_title: '精简草稿测试书', status: '在读' },
+        },
+        {
+          librarySlug: 'reading_logs',
+          reason: '关联新书',
+          data: { book: [' @prev:0 '], read_date: '2026-11-28', end_page: 12 },
+        },
+        {
+          librarySlug: 'reading_logs',
+          reason: '关联已有书',
+          data: { book: [existingBook.id], read_date: '2026-11-28', end_page: 20 },
+        },
+      ],
+      libMap
+    );
+
+    const bookDraftToken = makeDraftRefToken(normalized[0].draftId);
+    assert.deepEqual(normalized[1].data.book, [bookDraftToken]);
+    assert.deepEqual(collectReferencedExistingEntryIds(normalized, libMap), [existingBook.id]);
+
+    const priorTargets = [
+      { draftId: normalized[0].draftId, librarySlug: 'books', createdEntryId: 'ent_new_book_1' },
+    ];
+    const resolvedBatch = resolveRelationToken(bookDraftToken, {
+      priorDrafts: priorTargets,
+      expectedLibrarySlug: 'books',
+    });
+    assert.equal(resolvedBatch.ok, true);
+    if (resolvedBatch.ok && resolvedBatch.kind === 'batch') {
+      assert.equal(resolvedBatch.target.createdEntryId, 'ent_new_book_1');
+    }
+
+    const missingExisting = resolveRelationToken('ent_missing_404', {
+      priorDrafts: priorTargets,
+      expectedLibrarySlug: 'books',
+      existingEntryLibraryById: new Map([[existingBook.id, 'books']]),
+    });
+    assert.equal(missingExisting.ok, false);
+    if (!missingExisting.ok) {
+      assert.equal(missingExisting.reason, 'missing_entry');
+    }
+
+    const readingLogsLib = libMap.get('reading_logs')!;
+    const resolvedPayload = resolveDraftDataForCommit(normalized[1], readingLogsLib, priorTargets);
+    assert.deepEqual(resolvedPayload.book, ['ent_new_book_1']);
   });
 });

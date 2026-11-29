@@ -1,11 +1,5 @@
 import type { LibraryCatalogItem } from '@/db/models';
 
-export const INTENT_ROUTER_SYSTEM_PROMPT = `你是个人记录 App 的意图路由器。根据用户输入与当前所在页面，输出单个 JSON：{"intent":"architect"|"analyst"|"capture"}。
-判定规则：
-- "architect"：仅在设置页结构定制场景生效；用户想新建专题分类，或给已有专题新增/修改字段、公式、提醒高亮规则、附属子分类，或调整视图表现。前台日常/专题/统计/详情页不要返回 "architect"。
-- "analyst"：用户想查询、统计、汇总、排名、对比、排查已有记录或日常时间线的数据，或基于已有数据画统计图表。
-- "capture"：用户想录入一条具体的日常记录、消费流水、阅读进度、购物物品、日记随感或关联记录。`;
-
 /**
  * 为 deepseek-flash 生成极简、高信息密度的数据库视图与关联字典（利于命中前缀缓存）
  */
@@ -87,7 +81,8 @@ ${schemaSpec}
 5. 【只读统计】dashboardWidgets 的 readonlySql 只能查询逻辑视图 v_<slug>、v_timeline、timeline_entry_links 与 entry_relations（注意 rollup 和 formula 字段不在物理 SQL 视图列中，请在 SQL 内直接用基础列与关联表做聚合计算）。
 6. 【主从附属】当需求包含「主体 + 附属流水/打卡/阅读记录/跟进日志」的 1:N 主从关系（如 阅读书架+阅读记录、项目+跟进记录、宠物+医疗记录）时：
    - 将附属子专题设置 parentLibrarySlug 指向主专题 slug（系统会在 library_relations 标记为 parent_child），默认设 showOnHome: false（收纳进主专题内部，保持专题页清爽），并在附属子专题中定义指向主专题的 type="relation" 字段（allowMultiple: false）。
-   - 对于日记、书摘、随感、复盘、长备注等段落文本字段，设置 type="text" 且 multiline: true。`;
+   - 对于日记、书摘、随感、复盘、长备注等段落文本字段，设置 type="text" 且 multiline: true。
+7. 【启用状态与日常同步】\`isEnabled\` 控制该分类是否启用（默认 true），\`autoSyncTimeline\` 控制在专题内手动录入时是否自动同步到「日常」时间线（默认 true）。修改已有启用分类时切勿擅自将 \`isEnabled\` 设为 false；已停用分类精简清单（\`isEnabled: false\`）仅用于避免新建分类 slug 冲突，除非用户明确指定调整它们，否则不要修改或覆盖。`;
 }
 
 export function buildTimelineOrganizeSystemPrompt(schemaSpec: string): string {
@@ -117,22 +112,6 @@ ${schemaSpec}
    - 若本次动态提及目录「已有记录候选」中的条目（例如正在读的某本书、某件物品），请将其真实 ID 加入 \`referencedEntryIds\`（同时若某草稿有对应关联字段也填入该 ID 数组）；严禁凭空编造不存在的 ID。
 6. 【友好确认语 assistantNote】
    - 用一句简短亲切的中文告诉用户整理结果，如 \`已归类到 🧾 消费记录 · 📝 阅读记录\`、\`已记入 ✍️ 日记\` 或 \`已整理为日常记录\`。`;
-}
-
-export function buildOmniCaptureSystemPrompt(schemaSpec: string): string {
-  // 固定前缀置顶（不放动态日期），最大化命中 DeepSeek 硬盘前缀缓存
-  return `你是「个人全能记录 App」的极速智能录入引擎。
-请将用户的输入（文字、小票/书页照片或网页补充信息）精准拆解为一条或多条待入库草稿，严格输出符合以下 JSON Schema 的 JSON 对象：
-${schemaSpec}
-
-录入规则：
-1. 只能写入用户消息所给目录中已启用的专题 librarySlug，且 data 的键必须严格对应各专题的物理字段 key（不要填写 rollup 或 formula 字段）。
-2. 日期字段统一输出 "YYYY-MM-DD" 格式（以用户消息提供的「今天日期」为准；说“今天/刚才”填今天日期，“昨天”自动减 1 天）。
-3. 对于 relation 关联字段与附属子专题：
-   - 若匹配到目录「已有记录候选」中的某条记录，请直接填入该记录的真实 ID 数组（如 ["ent_xxx"]）；
-   - 若一句话同时触发新建两条有关联的记录，或记录某附属子专题流水但主专题尚无该主体（例如“开始读《三体》，今天读了 30 分钟到第 50 页”且阅读书架尚无此书），请先生成草稿 0 在主专题新建该主体，再生成草稿 1 在附属子专题记录本次流水并在关联字段填入 ["@prev:0"] 引用草稿 0！
-   - 购买耐用物品或书籍并同时记一笔「消费记录 (daily_bills)」时，初始购买消费的 \`related_asset\` 请保持为空，以免与物品的购入价格重复统计；仅后续配件/维修消费再关联对应物品。
-4. select / multi_select 字段优先匹配该字段已定义的 options 可选值。`;
 }
 
 export function buildAnalystSystemPrompt(answerSchemaSpec: string): string {

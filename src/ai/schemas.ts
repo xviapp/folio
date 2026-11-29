@@ -2,17 +2,10 @@ import { z } from 'zod';
 import { DashboardWidgetSchema, LibraryBlueprintSchema } from '@/schema/view-dsl';
 
 /**
- * 意图路由输出协议
- */
-export const IntentRouterSchema = z.object({
-  intent: z.enum(['architect', 'analyst', 'capture']),
-});
-
-/**
- * AI 建筑师（Architect Agent）一次性创建或增量演进多表 + 看板的结构化协议
+ * AI 建筑师（Architect Agent）一次性创建或增量演进分类 + 看板的结构化协议
  */
 export const ArchitectPlanSchema = z.object({
-  summary: z.string().describe('向用户简要说明本次新建或修改了哪些表、字段、关联与视图'),
+  summary: z.string().describe('向用户简要说明本次新建或修改了哪些分类、字段、关联与视图'),
   libraries: z.array(LibraryBlueprintSchema),
   dashboardWidgets: z.array(DashboardWidgetSchema).default([]),
 });
@@ -20,25 +13,19 @@ export const ArchitectPlanSchema = z.object({
 export type ArchitectPlan = z.infer<typeof ArchitectPlanSchema>;
 
 /**
- * AI 全局万能快记（Omni-Capture Agent）跨库草稿输出协议
+ * 自动归类与批量入库单条草稿协议
  */
 export const DraftEntryItemSchema = z.object({
   librarySlug: z.string(),
-  reason: z.string().describe('为什么归入该库或关联该记录的简短说明'),
+  reason: z.string().describe('为什么归入该分类或关联该记录的简短说明'),
   data: z
     .record(z.string(), z.unknown())
     .describe(
-      '按该库 field.key 填充的键值对象；relation 字段填匹配到的已有记录 ID 数组或 "@prev:0" 引用同批次第一条草稿'
+      '按该分类 field.key 填充的键值对象；relation 字段填匹配到的已有记录 ID 数组或 "@prev:0" 引用同批次第一条草稿'
     ),
 });
 
-export const OmniCaptureResultSchema = z.object({
-  assistantNote: z.string().describe('给用户的友好解析反馈'),
-  drafts: z.array(DraftEntryItemSchema).min(1),
-});
-
 export type DraftEntryItem = z.infer<typeof DraftEntryItemSchema>;
-export type OmniCaptureResult = z.infer<typeof OmniCaptureResultSchema>;
 
 /**
  * 日常时间线单次自动归类（Timeline Auto-Organizer Agent）输出协议
@@ -84,10 +71,6 @@ export type AnalystAnswer = z.infer<typeof AnalystAnswerSchema>;
  */
 export function getArchitectJsonSchema() {
   return z.toJSONSchema(ArchitectPlanSchema);
-}
-
-export function getOmniCaptureJsonSchema() {
-  return z.toJSONSchema(OmniCaptureResultSchema);
 }
 
 export function getTimelineOrganizeJsonSchema() {

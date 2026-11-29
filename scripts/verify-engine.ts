@@ -4,7 +4,7 @@ import { buildDatabaseCatalogPrompt } from '../src/ai/prompts';
 import {
   getAnalystJsonSchema,
   getArchitectJsonSchema,
-  getOmniCaptureJsonSchema,
+  getTimelineOrganizeJsonSchema,
   type ArchitectPlan,
 } from '../src/ai/schemas';
 import { LATEST_SCHEMA_VERSION, MAX_AI_SNAPSHOTS } from '../src/db/migrations';
@@ -72,10 +72,10 @@ function createNodeSqliteDriver(): SyncSqlDriver {
 function runTests() {
   console.log('1. Testing Zod v4 native z.toJSONSchema exports...');
   const archSchema = getArchitectJsonSchema() as Record<string, unknown>;
-  const omniSchema = getOmniCaptureJsonSchema() as Record<string, unknown>;
+  const timelineSchema = getTimelineOrganizeJsonSchema() as Record<string, unknown>;
   const analystSchema = getAnalystJsonSchema() as Record<string, unknown>;
   assert.equal(archSchema.type, 'object');
-  assert.equal(omniSchema.type, 'object');
+  assert.equal(timelineSchema.type, 'object');
   assert.equal(analystSchema.type, 'object');
   console.log('   ✓ Zod v4 JSON Schemas generated cleanly');
 

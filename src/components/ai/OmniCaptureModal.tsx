@@ -1,42 +1,33 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   LayoutAnimation,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  runUnifiedAssistant,
-  type AssistantIntent,
-  type AssistantMode,
-  type UnifiedAssistantResult,
-} from '@/ai/agents';
+import { runAnalystAgent, runArchitectAgent } from '@/ai/agents';
 import { isAbortError } from '@/ai/deepseek-client';
+import type { AnalystAnswer, ArchitectPlan } from '@/ai/schemas';
 import { AnalystResultView } from '@/components/ai/omni-capture/AnalystResultView';
 import { ArchitectPlanView } from '@/components/ai/omni-capture/ArchitectPlanView';
-import { CaptureResultView } from '@/components/ai/omni-capture/CaptureResultView';
 import {
   buildContextualExamples,
-  getDefaultModeForScene,
-  getModeOptionsForScene,
   getPrimarySendLabel,
+  getRoleSafetyHint,
   getSceneHeaderConfig,
   getSceneInputPlaceholder,
+  resolveRoleForScene,
 } from '@/components/ai/omni-capture/scene-config';
 import { useVoiceRecorder } from '@/components/ai/omni-capture/useVoiceRecorder';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { SlidingSegmentedBar } from '@/components/ui/SlidingSegmentedBar';
 import { Palette } from '@/constants/design-tokens';
 import {
   useOmniModalActions,
@@ -44,23 +35,16 @@ import {
   useRepository,
 } from '@/context/omni-context';
 import type { ArchitectLibraryDiff } from '@/db/models';
-import {
-  collectReferencedExistingEntryIds,
-  findDanglingDraftRelations,
-  normalizeCaptureDrafts,
-  removeCaptureDraftById,
-  updateDraftRelationTokens,
-  type ManagedCaptureDraft,
-} from '@/engine/capture-drafts';
 import { createId } from '@/engine/id';
-import { compressImageForAiVision, pickImageAsset } from '@/engine/image-storage';
-import type { FieldType } from '@/schema/field-defs';
 import type { DashboardWidget } from '@/schema/view-dsl';
+
+type ModalResult =
+  | { role: 'architect'; plan: ArchitectPlan }
+  | { role: 'analyst'; answer: AnalystAnswer };
 
 export function OmniCaptureModal() {
   const { libraries } = useRepository();
-  const { omniModalVisible, omniScene, omniTargetSlug, omniEntryContext, omniInitialAction } =
-    useOmniModalState();
+  const { omniModalVisible, omniScene, omniTargetSlug, omniInitialAction } = useOmniModalState();
   const { closeOmniCapture } = useOmniModalActions();
 
   const targetLib = useMemo(
@@ -68,8 +52,8 @@ export function OmniCaptureModal() {
     [libraries, omniTargetSlug]
   );
 
-  const headerConfig = getSceneHeaderConfig(omniScene, targetLib, omniEntryContext);
-  const sessionKey = `${omniScene}::${omniTargetSlug ?? ''}::${omniEntryContext?.entryId ?? ''}::${omniEntryContext?.activeTab ?? ''}::${omniInitialAction}`;
+  const headerConfig = getSceneHeaderConfig(omniScene, targetLib);
+  const sessionKey = `${omniScene}::${omniTargetSlug ?? ''}::${omniInitialAction}`;
 
   return (
     <BottomSheetModal
@@ -107,22 +91,15 @@ function OmniCaptureBody() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { repo, libraries, hasApiKey } = useRepository();
-  const { omniScene, omniTargetSlug, omniEntryContext, omniInitialAction } = useOmniModalState();
-  const { clearOmniEntryContext, closeOmniCapture } = useOmniModalActions();
+  const { omniScene, omniTargetSlug, omniInitialAction } = useOmniModalState();
+  const { closeOmniCapture } = useOmniModalActions();
 
   const [inputText, setInputText] = useState('');
-  const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(undefined);
-  const [useWebSearch, setUseWebSearch] = useState(false);
   const [loadingStep, setLoadingStep] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<UnifiedAssistantResult | null>(null);
-  const [drafts, setDrafts] = useState<ManagedCaptureDraft[]>([]);
-  const [removedDraftTitles, setRemovedDraftTitles] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<ModalResult | null>(null);
   const [composerExpanded, setComposerExpanded] = useState(true);
-  const [selectedMode, setSelectedMode] = useState<AssistantMode>(() =>
-    getDefaultModeForScene(omniScene, omniEntryContext)
-  );
 
   const abortRef = useRef<AbortController | null>(null);
   const didTriggerActionRef = useRef(false);
@@ -150,91 +127,23 @@ function OmniCaptureBody() {
     };
   }, []);
 
-  const handlePickPhoto = useCallback(async (fromCamera: boolean) => {
-    try {
-      setErrorMsg(null);
-      const asset = await pickImageAsset(fromCamera, '需要相机权限才能拍照识别小票或实物');
-      if (asset) {
-        const compressed = await compressImageForAiVision(asset);
-        setImageDataUrl(compressed);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    }
-  }, []);
-
   useEffect(() => {
-    if (didTriggerActionRef.current || omniInitialAction === 'text') return;
+    if (didTriggerActionRef.current || omniInitialAction !== 'voice') return;
     didTriggerActionRef.current = true;
 
     const timer = setTimeout(() => {
-      if (omniInitialAction === 'camera') {
-        void handlePickPhoto(Platform.OS !== 'web');
-      } else if (omniInitialAction === 'voice') {
-        void startRecording();
-      }
+      void startRecording();
     }, 180);
 
     return () => clearTimeout(timer);
-  }, [omniInitialAction, handlePickPhoto, startRecording]);
+  }, [omniInitialAction, startRecording]);
 
-  const isSettingsScene = omniScene === 'settings';
+  const role = resolveRoleForScene(omniScene);
+  const isArchitectRole = role === 'architect';
   const libMap = useMemo(() => new Map(libraries.map((l) => [l.slug, l])), [libraries]);
   const existingSlugs = useMemo(() => new Set(libraries.map((l) => l.slug)), [libraries]);
   const targetLib = omniTargetSlug ? libMap.get(omniTargetSlug) : undefined;
-
-  const entryParentSlug = omniEntryContext?.librarySlug;
-  const childLibs = useMemo(
-    () =>
-      entryParentSlug
-        ? libraries.filter((l) => l.parentLibrarySlug === entryParentSlug && l.isEnabled)
-        : [],
-    [libraries, entryParentSlug]
-  );
-  const reverseRelLibs = useMemo(() => {
-    if (!entryParentSlug) return [];
-    const childSlugSet = new Set(childLibs.map((c) => c.slug));
-    return libraries.filter(
-      (l) =>
-        l.isEnabled &&
-        !childSlugSet.has(l.slug) &&
-        l.fields.some(
-          (f) => f.type === 'relation' && f.relationConfig?.targetLibrarySlug === entryParentSlug
-        )
-    );
-  }, [libraries, entryParentSlug, childLibs]);
-
-  const modeOptions = getModeOptionsForScene(omniScene, omniEntryContext);
-  const activeMode: AssistantMode = modeOptions.some((o) => o.mode === selectedMode)
-    ? selectedMode
-    : (modeOptions[0]?.mode ?? 'auto');
-
-  const showCaptureTools = !isSettingsScene && (activeMode === 'auto' || activeMode === 'capture');
   const showComposerBody = !result || composerExpanded;
-
-  const updateDraftField = (
-    draftId: string,
-    fieldKey: string,
-    nextRaw: string,
-    fieldType?: FieldType
-  ) => {
-    setDrafts((prev) =>
-      prev.map((d) => {
-        if (d.draftId !== draftId) return d;
-        let parsed: unknown = nextRaw;
-        if (fieldType === 'number' || fieldType === 'currency' || fieldType === 'rating') {
-          const num = Number(nextRaw);
-          parsed = nextRaw.trim() === '' ? '' : Number.isFinite(num) ? num : nextRaw;
-        }
-        return { ...d, data: { ...d.data, [fieldKey]: parsed } };
-      })
-    );
-  };
-
-  const updateDraftRelation = (draftId: string, fieldKey: string, nextTokens: string[]) => {
-    setErrorMsg(null);
-    setDrafts((prev) => updateDraftRelationTokens(prev, draftId, fieldKey, nextTokens));
-  };
 
   const handleToggleVoicePress = () => {
     abortRef.current?.abort();
@@ -243,19 +152,14 @@ function OmniCaptureBody() {
     void toggleRecording(controller.signal);
   };
 
-  const handleSend = async (explicitForceIntent?: AssistantIntent) => {
+  const handleSend = async () => {
     if (!repo) return;
-    const rawForce =
-      explicitForceIntent ?? (activeMode === 'auto' ? undefined : activeMode);
-    const effectiveForce =
-      !isSettingsScene && rawForce === 'architect' ? undefined : rawForce;
-    if (!inputText.trim() && (!showCaptureTools || !imageDataUrl)) {
+    const cleanText = inputText.trim();
+    if (!cleanText) {
       setErrorMsg(
-        effectiveForce === 'analyst'
-          ? '请输入你想统计的问题或图表需求，也可以直接语音提问'
-          : effectiveForce === 'architect'
-            ? '请描述你想新建或定制的专题分类与字段，也可以直接语音输入'
-            : '请输入一句话，或先录音、拍张照片'
+        isArchitectRole
+          ? '请描述你想新建或定制的专题分类与字段，也可以直接语音输入'
+          : '请输入你想统计的问题或图表需求，也可以直接语音提问'
       );
       return;
     }
@@ -268,36 +172,31 @@ function OmniCaptureBody() {
       setErrorMsg(null);
       setSuccessMsg(null);
       setResult(null);
-      setDrafts([]);
-      setRemovedDraftTitles({});
 
-      const outcome = await runUnifiedAssistant(
-        repo,
-        {
-          text: inputText,
-          imageBase64DataUrl: showCaptureTools ? imageDataUrl : undefined,
-          useWebSearch: showCaptureTools ? useWebSearch : false,
-          scene: omniScene,
+      const onProgress = (msg: string) => {
+        if (!controller.signal.aborted) {
+          setLoadingStep(msg);
+        }
+      };
+
+      if (isArchitectRole) {
+        const plan = await runArchitectAgent(repo, cleanText, onProgress, {
           targetLibrarySlug: omniTargetSlug,
-          entryContext: omniEntryContext,
           signal: controller.signal,
-        },
-        (msg) => {
-          if (!controller.signal.aborted) {
-            setLoadingStep(msg);
-          }
-        },
-        effectiveForce
-      );
-
-      if (controller.signal.aborted) return;
-
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setResult(outcome);
-      setComposerExpanded(false);
-      if (outcome.intent === 'capture') {
-        setDrafts(normalizeCaptureDrafts(outcome.capture.drafts, libMap));
-        setRemovedDraftTitles({});
+        });
+        if (controller.signal.aborted) return;
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setResult({ role: 'architect', plan });
+        setComposerExpanded(false);
+      } else {
+        const answer = await runAnalystAgent(repo, cleanText, onProgress, {
+          targetLibrarySlug: omniTargetSlug,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setResult({ role: 'analyst', answer });
+        setComposerExpanded(false);
       }
     } catch (err) {
       if (isAbortError(err)) return;
@@ -309,58 +208,21 @@ function OmniCaptureBody() {
     }
   };
 
-  const existingEntrySummaryMap = useMemo(() => {
-    if (!repo || drafts.length === 0) {
-      return new Map<string, { title: string; librarySlug: string }>();
-    }
-    const ids = collectReferencedExistingEntryIds(drafts, libMap);
-    return repo.getEntrySummaryMap(ids);
-  }, [repo, drafts, libMap]);
-
-  const danglingRelations = useMemo(() => {
-    const libraryById = new Map<string, string>();
-    for (const [id, info] of existingEntrySummaryMap.entries()) {
-      libraryById.set(id, info.librarySlug);
-    }
-    return findDanglingDraftRelations(drafts, libMap, {
-      existingEntryLibraryById: libraryById,
-    });
-  }, [drafts, libMap, existingEntrySummaryMap]);
-
-  const handleCommitDrafts = () => {
-    if (!repo || drafts.length === 0) return;
-    if (danglingRelations.length > 0) {
-      setErrorMsg(
-        `有 ${danglingRelations.length} 处关联无效或未完成选择，请先重新选择后再保存`
-      );
-      return;
-    }
-    try {
-      setErrorMsg(null);
-      repo.commitOmniDrafts(drafts, `随手记：${inputText.slice(0, 24) || '图片识别'}`);
-      closeOmniCapture();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const architectDiffs: ArchitectLibraryDiff[] = useMemo(
     () =>
-      repo && isSettingsScene && result?.intent === 'architect'
+      repo && isArchitectRole && result?.role === 'architect'
         ? repo.analyzeArchitectPlanDiff(result.plan)
         : [],
-    [repo, isSettingsScene, result]
+    [repo, isArchitectRole, result]
   );
   const hasDestructivePlanChanges = architectDiffs.some((d) => d.hasDestructiveChanges);
 
   const handleConfirmPlan = () => {
-    if (!repo || !isSettingsScene || result?.intent !== 'architect') return;
+    if (!repo || !isArchitectRole || result?.role !== 'architect') return;
     try {
-      const plan = result.plan;
-      repo.applyArchitectPlan(plan, {
+      repo.applyArchitectPlan(result.plan, {
         allowDestructiveFieldChanges: hasDestructivePlanChanges,
       });
-      // 在设置页应用分类定制方案后直接平滑关闭，不强行跳离设置页
       closeOmniCapture();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -382,33 +244,14 @@ function OmniCaptureBody() {
     }
   };
 
-  const removeDraftById = (draftId: string) => {
-    setErrorMsg(null);
-    setDrafts((prev) => {
-      const { nextDrafts, removedLabel } = removeCaptureDraftById(prev, draftId, libMap);
-      if (removedLabel) {
-        setRemovedDraftTitles((titles) => ({ ...titles, [draftId]: removedLabel }));
-      }
-      return nextDrafts;
-    });
-  };
-
   const inputPlaceholder = getSceneInputPlaceholder({
     scene: omniScene,
-    mode: activeMode,
     targetLib,
-    entryContext: omniEntryContext,
-    childLibs,
-    reverseRelLibs,
   });
 
   const contextualExamples = buildContextualExamples({
     scene: omniScene,
-    mode: activeMode,
     targetLib,
-    entryContext: omniEntryContext,
-    childLibs,
-    reverseRelLibs,
   });
 
   return (
@@ -445,7 +288,7 @@ function OmniCaptureBody() {
           >
             <Feather name="message-square" size={14} color={Palette.brand} />
             <Text style={styles.collapsedPromptText} numberOfLines={1}>
-              {inputText.trim() || (imageDataUrl ? '已附带照片识别' : '已发送请求')}
+              {inputText.trim() || '已发送请求'}
             </Text>
             <View style={styles.collapsedPromptAction}>
               <Text style={styles.collapsedPromptActionText}>修改</Text>
@@ -456,41 +299,6 @@ function OmniCaptureBody() {
 
         {showComposerBody ? (
           <>
-            {modeOptions.length > 1 ? (
-              <SlidingSegmentedBar
-                compact
-                items={modeOptions.map((opt) => ({
-                  key: opt.mode,
-                  label: opt.label,
-                  icon: opt.icon,
-                }))}
-                activeIndex={Math.max(
-                  0,
-                  modeOptions.findIndex((opt) => opt.mode === activeMode)
-                )}
-                onSelect={(idx) => {
-                  const picked = modeOptions[idx];
-                  if (picked) setSelectedMode(picked.mode);
-                }}
-                style={styles.modeBarWrap}
-              />
-            ) : null}
-
-            {omniEntryContext ? (
-              <View style={styles.contextBanner}>
-                <Feather name="link-2" size={14} color={Palette.brand} />
-                <Text style={styles.contextBannerText} numberOfLines={1}>
-                  当前聚焦：{omniEntryContext.libraryIcon} {omniEntryContext.title}
-                  {omniEntryContext.activeChildName
-                    ? ` · ${omniEntryContext.activeChildName}`
-                    : ''}
-                </Text>
-                <Pressable hitSlop={8} onPress={clearOmniEntryContext}>
-                  <Feather name="x" size={15} color={Palette.inkMuted} />
-                </Pressable>
-              </View>
-            ) : null}
-
             <TextInput
               value={inputText}
               onChangeText={setInputText}
@@ -501,21 +309,6 @@ function OmniCaptureBody() {
             />
 
             <View style={styles.toolsRow}>
-              {showCaptureTools ? (
-                <>
-                  <Pressable onPress={() => handlePickPhoto(false)} style={styles.toolChip}>
-                    <Feather name="image" size={15} color={Palette.brand} />
-                    <Text style={styles.toolChipText}>选照片</Text>
-                  </Pressable>
-                  {Platform.OS !== 'web' ? (
-                    <Pressable onPress={() => handlePickPhoto(true)} style={styles.toolChip}>
-                      <Feather name="camera" size={15} color={Palette.brand} />
-                      <Text style={styles.toolChipText}>拍照</Text>
-                    </Pressable>
-                  ) : null}
-                </>
-              ) : null}
-
               <Pressable
                 onPress={handleToggleVoicePress}
                 style={[styles.toolChip, isRecording && styles.toolChipRecording]}
@@ -530,22 +323,7 @@ function OmniCaptureBody() {
                 </Text>
               </Pressable>
 
-              {showCaptureTools ? (
-                <View style={styles.webSwitchWrap}>
-                  <Text style={styles.webSwitchLabel}>联网补充</Text>
-                  <Switch
-                    value={useWebSearch}
-                    onValueChange={setUseWebSearch}
-                    trackColor={{ false: Palette.borderStrong, true: Palette.brand }}
-                  />
-                </View>
-              ) : (
-                <Text style={styles.modeSafetyHint}>
-                  {activeMode === 'analyst'
-                    ? '仅只读查询本地记录，不会改动数据'
-                    : '先预览分类与字段变更差异，确认后再应用'}
-                </Text>
-              )}
+              <Text style={styles.modeSafetyHint}>{getRoleSafetyHint(role)}</Text>
             </View>
 
             {isRecording ? (
@@ -557,31 +335,12 @@ function OmniCaptureBody() {
               </View>
             ) : null}
 
-            {showCaptureTools && imageDataUrl ? (
-              <View style={styles.attachedImgRow}>
-                <Image
-                  source={{ uri: imageDataUrl }}
-                  style={styles.attachedThumb}
-                  contentFit="cover"
-                />
-                <View style={{ flex: 1 }} />
-                <Pressable onPress={() => setImageDataUrl(undefined)}>
-                  <Feather name="trash-2" size={16} color={Palette.danger} />
-                </Pressable>
-              </View>
-            ) : null}
-
             {!result && !loadingStep && contextualExamples.length > 0 ? (
               <View style={styles.examplesBox}>
                 {contextualExamples.map((ex, i) => (
                   <Pressable
                     key={i}
-                    onPress={() => {
-                      setInputText(ex.text);
-                      if (ex.mode && modeOptions.some((o) => o.mode === ex.mode)) {
-                        setSelectedMode(ex.mode);
-                      }
-                    }}
+                    onPress={() => setInputText(ex.text)}
                     style={styles.examplePill}
                   >
                     <Text style={styles.exampleTag}>{ex.tag}</Text>
@@ -615,77 +374,23 @@ function OmniCaptureBody() {
           </View>
         ) : null}
 
-        {result?.intent === 'capture' ? (
-          <CaptureResultView
-            assistantNote={result.capture.assistantNote}
-            drafts={drafts}
-            libMap={libMap}
-            existingEntrySummaryMap={existingEntrySummaryMap}
-            danglingRelations={danglingRelations}
-            removedDraftTitles={removedDraftTitles}
-            loading={Boolean(loadingStep)}
-            allowArchitect={isSettingsScene}
-            onUpdateField={updateDraftField}
-            onUpdateRelation={updateDraftRelation}
-            onRemoveDraft={removeDraftById}
-            onRetryAs={(alt) => void handleSend(alt)}
-          />
-        ) : null}
-
-        {isSettingsScene && result?.intent === 'architect' ? (
+        {isArchitectRole && result?.role === 'architect' ? (
           <ArchitectPlanView
             plan={result.plan}
             diffs={architectDiffs}
             hasDestructiveChanges={hasDestructivePlanChanges}
             existingSlugs={existingSlugs}
             libMap={libMap}
-            loading={Boolean(loadingStep)}
-            onRetryAs={(alt) => void handleSend(alt)}
           />
         ) : null}
 
-        {result?.intent === 'analyst' ? (
-          <AnalystResultView
-            answer={result.answer}
-            loading={Boolean(loadingStep)}
-            onPinWidget={handlePinWidget}
-            onRetryAs={(alt) => void handleSend(alt)}
-          />
+        {result?.role === 'analyst' ? (
+          <AnalystResultView answer={result.answer} onPinWidget={handlePinWidget} />
         ) : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-        {result?.intent === 'capture' && drafts.length > 0 ? (
-          <>
-            <Pressable
-              onPress={() => {
-                setResult(null);
-                setComposerExpanded(true);
-              }}
-              style={styles.secondaryBtn}
-            >
-              <Text style={styles.secondaryBtnText}>重新来</Text>
-            </Pressable>
-            <Pressable
-              onPress={handleCommitDrafts}
-              style={[
-                styles.primaryBtn,
-                danglingRelations.length > 0 && { backgroundColor: Palette.warning },
-              ]}
-            >
-              <Feather
-                name={danglingRelations.length > 0 ? 'alert-circle' : 'check'}
-                size={16}
-                color={Palette.inkInverse}
-              />
-              <Text style={styles.primaryBtnText}>
-                {danglingRelations.length > 0
-                  ? `待重选关联 (${danglingRelations.length})`
-                  : `保存记录 (${drafts.length})`}
-              </Text>
-            </Pressable>
-          </>
-        ) : isSettingsScene && result?.intent === 'architect' ? (
+        {isArchitectRole && result?.role === 'architect' ? (
           <>
             <Pressable
               onPress={() => {
@@ -709,7 +414,7 @@ function OmniCaptureBody() {
               </Text>
             </Pressable>
           </>
-        ) : result?.intent === 'analyst' ? (
+        ) : result?.role === 'analyst' ? (
           <>
             <Pressable
               onPress={() => {
@@ -736,11 +441,11 @@ function OmniCaptureBody() {
             ]}
           >
             <Feather
-              name={activeMode === 'analyst' ? 'bar-chart-2' : 'send'}
+              name={isArchitectRole ? 'sliders' : 'bar-chart-2'}
               size={15}
               color={Palette.inkInverse}
             />
-            <Text style={styles.primaryBtnText}>{getPrimarySendLabel(activeMode)}</Text>
+            <Text style={styles.primaryBtnText}>{getPrimarySendLabel(role)}</Text>
           </Pressable>
         )}
       </View>
@@ -792,9 +497,6 @@ const styles = StyleSheet.create({
   bodyContent: {
     paddingVertical: 14,
     gap: 12,
-  },
-  modeBarWrap: {
-    backgroundColor: Palette.bgCanvas,
   },
   collapsedPromptBar: {
     flexDirection: 'row',
@@ -850,21 +552,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Palette.danger,
   },
-  contextBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.brandSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 11,
-  },
-  contextBannerText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
-    color: Palette.brand,
-  },
   keyNotice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -914,36 +601,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Palette.brand,
   },
-  webSwitchWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 'auto',
-  },
-  webSwitchLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-  },
   modeSafetyHint: {
     flex: 1,
     textAlign: 'right',
     fontSize: 11,
     fontWeight: '600',
     color: Palette.inkMuted,
-  },
-  attachedImgRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Palette.bgCanvas,
-    padding: 10,
-    borderRadius: 12,
-  },
-  attachedThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
   },
   examplesBox: {
     gap: 7,

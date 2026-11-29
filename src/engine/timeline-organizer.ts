@@ -1,3 +1,4 @@
+import { isAbortError } from '@/ai/deepseek-client';
 import type { TimelineOrganizeResult } from '@/ai/schemas';
 import type { LibraryRecord, TimelinePostStatus } from '@/db/models';
 import type { OmniRepository } from '@/db/repository';
@@ -83,11 +84,6 @@ export interface OrganizePendingTimelinePostsResult {
 
 export function isTimelinePostOrganizing(postId: string): boolean {
   return activePostIds.has(postId);
-}
-
-function isAbortErrorLike(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  return (err as { name?: string }).name === 'AbortError';
 }
 
 function createAbortError(): Error {
@@ -332,6 +328,15 @@ export async function organizeTimelinePost(
     };
   }
 
+  if (post.source === 'topic_sync') {
+    return {
+      ok: false,
+      postId,
+      reason: 'error',
+      message: '专题同步动态无需重新智能整理',
+    };
+  }
+
   if (options?.signal?.aborted) {
     return {
       ok: false,
@@ -490,7 +495,7 @@ export async function organizeTimelinePost(
       summaryLabels,
     };
   } catch (err) {
-    if (isAbortErrorLike(err) || options?.signal?.aborted) {
+    if (isAbortError(err) || options?.signal?.aborted) {
       if (repo.getTimelinePostById(postId)) {
         repo.updateTimelinePost(postId, {
           status: fallbackStatusOnAbort,
@@ -536,6 +541,7 @@ export async function organizePendingTimelinePosts(
   const seen = new Set<string>();
   const targetPostIds: string[] = [];
   for (const post of [...pendingPosts, ...failedPosts]) {
+    if (post.source === 'topic_sync') continue;
     if (seen.has(post.id) || activePostIds.has(post.id)) continue;
     seen.add(post.id);
     targetPostIds.push(post.id);
